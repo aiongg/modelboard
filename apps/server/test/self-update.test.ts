@@ -75,6 +75,20 @@ describe('self-update', () => {
     expect(launched.at(-1)).toBe('cccc');
   });
 
+  it('reports an update that has not taken until the machine runs its release', async () => {
+    expect(await updater().pending()).toBeNull();
+    await updater().consider(hub('bbbb'));
+    expect(await updater().pending()).toEqual({
+      release: 'bbbb',
+      attempts: 1,
+      lastAttemptAt: new Date(now).toISOString(),
+      nextAttemptAt: new Date(now + retryDelayMs(1)).toISOString(),
+    });
+    const bbbb = join(root, 'releases', 'bbbb');
+    mkdirSync(bbbb);
+    expect(await updater({ ...release, id: 'bbbb', dir: bbbb, time: 1010 }).pending()).toBeNull();
+  });
+
   it('never moves to a release it cannot show to be later', async () => {
     const warnings: unknown[] = [];
     const logger = pino({ level: 'warn' }, { write: (line: string) => warnings.push(line) });

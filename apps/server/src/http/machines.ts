@@ -9,6 +9,8 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { endToEndHeaders } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
 import type { MachineMoves } from '../machines/move.ts';
+import type { MachineUpdates } from '../machines/machine-updates.ts';
+import { releaseVsHub } from '../machines/self-update.ts';
 import type { PairedMachine } from '../machines/registry.ts';
 import { requireJsonForMutations } from './auth.ts';
 import { ApiHttpError } from './errors.ts';
@@ -198,15 +200,24 @@ const json: RequestHandler = express.json({ limit: '4kb' });
 const summary = (
   links: MachineLinks,
   moves: MachineMoves,
+  updates: MachineUpdates,
   machine: PairedMachine,
 ): MachineSummary => {
-  const release = links.release(machine.id);
+  const hello = links.hello(machine.id);
+  const release = hello?.release;
+  const releaseTime = hello?.releaseTime ?? null;
+  const update = updates.get(machine.id);
   const move = moves.state(machine.id);
   return {
     id: machine.id,
     name: machine.name,
-    online: links.isOnline(machine.id),
-    ...(release !== undefined && { release }),
+    online: hello !== undefined,
+    ...(release !== undefined && {
+      release,
+      ...(releaseTime !== null && { releaseTime }),
+      releaseVsHub: releaseVsHub({ id: release, time: releaseTime }, links.hubRelease),
+    }),
+    ...(update !== null && { update }),
     allowAgents: machine.allowAgents,
     mode: machine.mode,
     ...(move !== undefined && { move }),
@@ -222,7 +233,7 @@ const MOVE_ROUTE = /^\/([^/?]+)\/move(\/preview)?(?:\?|$)/;
  * and `GET /<id>/move/preview` and `POST /<id>/move` preview and start the move of its data here.
  */
 export const machinesHandler =
-  (links: MachineLinks, moves: MachineMoves): RequestHandler =>
+  (links: MachineLinks, moves: MachineMoves, updates: MachineUpdates): RequestHandler =>
   (req, res, next) => {
     const url = req.url;
     const move = MOVE_ROUTE.exec(url);
@@ -246,7 +257,7 @@ export const machinesHandler =
             .then(async () => {
               const machine = await links.registry.get(id);
               if (!machine) throw new NotFoundError('machine', id);
-              res.status(202).json(summary(links, moves, machine));
+              res.status(202).json(summary(links, moves, updates, machine));
             })
             .catch(next);
         });
@@ -260,9 +271,12 @@ export const machinesHandler =
       }
       links.registry
         .list()
-        .then((machines) => {
+        .then(async (machines) => {
+          await updates.refresh(machines.map((m) => m.id));
+          const { id, time } = links.hubRelease;
           const body: ListMachinesResponse = {
-            machines: machines.map((machine) => summary(links, moves, machine)),
+            machines: machines.map((machine) => summary(links, moves, updates, machine)),
+            hub: { release: id, ...(time !== null && { releaseTime: time }) },
           };
           res.json(body);
         })
@@ -302,7 +316,7 @@ export const machinesHandler =
             })
             .then((updated) => {
               if (!updated) throw new NotFoundError('machine', id);
-              res.json(summary(links, moves, updated));
+              res.json(summary(links, moves, updates, updated));
             })
             .catch(next);
         });

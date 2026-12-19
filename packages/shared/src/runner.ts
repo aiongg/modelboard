@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Agent } from './agent.ts';
 import type { ProjectId } from './ids.ts';
 import { AgentId } from './ids.ts';
-import { RewindAgentInput } from './api.ts';
+import { MachineUpdateAttempt, RewindAgentInput } from './api.ts';
 import { Project } from './project.ts';
 import { WorkerHello } from './worker.ts';
 
@@ -57,6 +57,8 @@ export const runnerApiPaths = {
   export: '/api/runner/export',
   /** GET RunnerModeStatus. */
   mode: '/api/runner/mode',
+  /** GET RunnerUpdateStatus; 404 on machines of earlier releases. */
+  update: '/api/runner/update',
   /**
    * POST RunnerSwitchInput: the machine sets up the mode, answers 202, then restarts its agent
    * host and API, which start in that mode. 409 when it cannot restart itself.
@@ -79,3 +81,7 @@ export const RunnerProjectInput = z.object({ project: Project });
 export type RunnerProjectInput = z.infer<typeof RunnerProjectInput>;
 
 export { RunnerExportPreview } from './machine-mode.ts';
+
+/** The update the machine started to a release it does not run yet, or null. */
+export const RunnerUpdateStatus = z.object({ update: MachineUpdateAttempt.nullable() });
+export type RunnerUpdateStatus = z.infer<typeof RunnerUpdateStatus>;

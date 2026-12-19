@@ -17,7 +17,7 @@ const setup = (initial: MachineSummary[]) => {
   let list = initial;
   const removeMock = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
   const gateway: MachineGateway = {
-    list: () => Promise.resolve(list),
+    list: () => Promise.resolve({ machines: list }),
     update: (id: string) => Promise.resolve(machine(id)),
     remove: (id: string) => {
       list = list.filter((m) => m.id !== id);
@@ -81,7 +81,7 @@ it('keeps a machine in the list when removing it fails', async () => {
 it('shows a new name only once the hub has taken it', async () => {
   const updateMock = vi.fn<MachineGateway['update']>();
   const gateway: MachineGateway = {
-    list: () => Promise.resolve([machine('a'), machine('b')]),
+    list: () => Promise.resolve({ machines: [machine('a'), machine('b')] }),
     remove: () => Promise.resolve(),
     update: updateMock,
     createPairingCode: () => Promise.reject(new Error('unused')),

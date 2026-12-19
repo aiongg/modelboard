@@ -19,11 +19,14 @@ import {
   RUNNER_HEADER,
   STREAM_WINDOW_BYTES,
 } from './link-protocol.ts';
+import { parseReleaseTime } from './link-protocol.ts';
 import type { HubRelease } from './link-protocol.ts';
 
 /** What a machine said about itself in its hello. */
 export interface LinkHello {
   release: string | undefined;
+  /** When the commit of its release was made (`Release.time`); null when it did not say. */
+  releaseTime: number | null;
   /** The runner protocol it speaks; null on releases from before the move. */
   runner: number | null;
   /** How it runs, as it read its mode file at start. */
@@ -42,6 +45,7 @@ const readHello = (req: IncomingMessage): Omit<LinkHello, 'seq'> => {
   const runner = req.headers[RUNNER_HEADER];
   return {
     release: typeof release === 'string' ? release : undefined,
+    releaseTime: parseReleaseTime(req.headers[RELEASE_TIME_HEADER]),
     runner: typeof runner === 'string' && /^\d{1,6}$/.test(runner) ? Number(runner) : null,
     mode: req.headers[MODE_HEADER] === 'runner' ? 'runner' : 'instance',
   };
@@ -67,6 +71,8 @@ const refuse = (socket: Duplex, status: number, reason: string): void => {
  */
 export class MachineLinks {
   readonly registry: MachineRegistry;
+  /** This instance's release. */
+  readonly hubRelease: HubRelease;
   #links = new Map<string, Link>();
   #wss: WebSocketServer;
   #heartbeat: NodeJS.Timeout;
@@ -85,6 +91,7 @@ export class MachineLinks {
     onUp,
   }: MachineLinksOptions) {
     this.registry = registry;
+    this.hubRelease = release;
     this.#onUp = onUp;
     this.#logger = logger;
     this.#wss = new WebSocketServer({
@@ -206,14 +213,18 @@ export class MachineLinks {
     return this.#links.has(id);
   }
 
-  release(id: string): string | undefined {
-    return this.#links.get(id)?.release;
-  }
-
   /** What the machine said in the hello of its current link; undefined while it is offline. */
   hello(id: string): LinkHello | undefined {
     const link = this.#links.get(id);
-    return link && { release: link.release, runner: link.runner, mode: link.mode, seq: link.seq };
+    return (
+      link && {
+        release: link.release,
+        releaseTime: link.releaseTime,
+        runner: link.runner,
+        mode: link.mode,
+        seq: link.seq,
+      }
+    );
   }
 
   /**

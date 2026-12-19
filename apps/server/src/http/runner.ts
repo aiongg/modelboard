@@ -37,6 +37,8 @@ import {
 } from '@modelboard/shared';
 import type {
   ListModelsResponse,
+  MachineUpdateAttempt,
+  RunnerUpdateStatus,
   Project,
   QuotaResponse,
   RunnerExportPreview,
@@ -82,6 +84,8 @@ export interface RunnerServices {
   host: AgentHostClient;
   /** This machine's mode, and the switch the move asks for. */
   modes: RunnerSwitch;
+  /** The update this machine started to its hub's release, while it does not run it yet. */
+  updateAttempt: () => Promise<MachineUpdateAttempt | null>;
 }
 
 const IoCallInput = z.object({ args: z.array(z.unknown()).max(8) });
@@ -160,6 +164,10 @@ export const runnerRouter = (
   // these routes are open to the hub whatever the mode). The answer goes out before the restart.
   router.get('/mode', (_req, res) => {
     res.set('Cache-Control', 'no-store').json(services.modes.status());
+  });
+  router.get('/update', async (_req, res) => {
+    const body: RunnerUpdateStatus = { update: await services.updateAttempt() };
+    res.set('Cache-Control', 'no-store').json(body);
   });
   router.post('/switch', async (req, res) => {
     const input = parseWith(RunnerSwitchInput, req.body);

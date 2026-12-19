@@ -2,6 +2,7 @@ import type {
   ConnectHubInput,
   CreatePairingCodeResponse,
   HubLinkStatus,
+  ListMachinesResponse,
   MachineId,
   MachineMovePreview,
   MachineSummary,
@@ -10,8 +11,8 @@ import type {
 
 /** The machines paired with the hub. Rejects with `GatewayError`. */
 export interface MachineGateway {
-  /** Each machine with whether it answered just now; empty when none is configured. */
-  list(): Promise<MachineSummary[]>;
+  /** Each machine with whether it answered just now, and the hub's own release. */
+  list(): Promise<ListMachinesResponse>;
   /** Forgets the machine and cuts its link; it can be controlled from here no more. */
   remove(id: MachineId): Promise<void>;
   /**

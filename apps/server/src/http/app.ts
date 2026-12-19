@@ -12,7 +12,7 @@ import type {
   UseCases,
 } from '@modelboard/core';
 import { NotFoundError } from '@modelboard/core';
-import type { MetaResponse } from '@modelboard/shared';
+import type { MachineUpdateAttempt, MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
 import type { Express } from 'express';
 import express from 'express';
@@ -22,6 +22,7 @@ import { pinoHttp } from 'pino-http';
 import type { AgentHostClient } from '../agent-host/client.ts';
 import type { HubLink } from '../machines/hub-link.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
+import { MachineUpdates } from '../machines/machine-updates.ts';
 import type { MachineMoves } from '../machines/move.ts';
 import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
@@ -101,6 +102,8 @@ export interface AppDeps {
   install: InstallFiles;
   /** As a machine: this instance's link to its hub. */
   hubLink: HubLink;
+  /** As a machine: the update it started to its hub's release (`SelfUpdater.pending`). */
+  updateAttempt?: (() => Promise<MachineUpdateAttempt | null>) | undefined;
   /** Finds a project's machine, to forward its files, uploads and commands. */
   projectRepo: Pick<ProjectRepository, 'findById'>;
   /** This machine's outbox, served to its hub's host (`/api/runner/outbox`). */
@@ -142,6 +145,7 @@ export const createApp = ({
   pairingCodes,
   install,
   hubLink,
+  updateAttempt,
   projectRepo,
   outbox,
   hostSocketPath,
@@ -159,7 +163,11 @@ export const createApp = ({
   const { routes: authRoutes, guard, sessionGuard, notFromHub } = createAuth(auth);
   // Ahead of compression and the body parser: bodies and responses pass through as they are,
   // and the machine applies its own content-type rule and limits.
-  app.use('/api/machines', sessionGuard, machinesHandler(machines, moves));
+  app.use(
+    '/api/machines',
+    sessionGuard,
+    machinesHandler(machines, moves, new MachineUpdates(machines, logger)),
+  );
   // `?machine=<id>` asks a machine instead, over its link.
   const forward = runnerForward(machines);
   app.use(
@@ -207,6 +215,7 @@ export const createApp = ({
       settings: useCases.settings,
       host,
       modes,
+      updateAttempt: updateAttempt ?? (() => Promise.resolve(null)),
     }),
   );
   api.use('/fs', fsRouter(useCases.fs));
