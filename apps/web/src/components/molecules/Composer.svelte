@@ -298,7 +298,8 @@
     const last = !target.value.slice(at).includes('\n');
     const before = index > 0;
     const after = index < parsed.quotes.length;
-    const toEnd = () => placeCaret({ part: index - 1, offset: (parsed.texts[index - 1] ?? '').length });
+    const toEnd = () =>
+      placeCaret({ part: index - 1, offset: (parsed.texts[index - 1] ?? '').length });
     switch (event.key) {
       case 'Backspace':
         if (!before || at !== 0) return false;
@@ -315,7 +316,8 @@
         return true;
       case 'ArrowDown':
       case 'ArrowRight':
-        if (!after || (event.key === 'ArrowDown' ? !last : at !== target.value.length)) return false;
+        if (!after || (event.key === 'ArrowDown' ? !last : at !== target.value.length))
+          return false;
         void placeCaret({ part: index + 1, offset: 0 });
         return true;
       default:
