@@ -29,6 +29,8 @@
     touch?: boolean;
     /** Marks the row as a task or a chat, for lists that mix kinds. */
     showKind?: boolean;
+    /** Just pinned or put back: scrolls into view and lights up for a moment. */
+    landed?: boolean;
   }
 
   let {
@@ -39,6 +41,7 @@
     snippet = '',
     touch = false,
     showKind = false,
+    landed = false,
   }: Props = $props();
 
   /** Set inside the side nav: swipes, the menu, hover buttons and keys. */
@@ -50,6 +53,12 @@
   const closeLabel = $derived(isTask ? 'Done' : 'Close chat');
 
   let wrapper = $state<HTMLElement>();
+
+  $effect(() => {
+    if (!landed || !wrapper) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    wrapper.scrollIntoView({ block: 'nearest', behavior: still ? 'instant' : 'smooth' });
+  });
 
   const swipe: Attachment<HTMLElement> = (node) => {
     if (!touch || !actions) return;
@@ -90,6 +99,7 @@
   class="swipe"
   class:touch
   class:actions={actions !== undefined}
+  class:landed
   bind:this={wrapper}
   {...{ [NAV_ROW_ATTR]: '' }}
   {@attach swipe}
@@ -225,6 +235,31 @@
 
   .swipe:hover > .row {
     background: var(--color-surface-hover);
+  }
+
+  /* Where a row just pinned landed: a wash of accent, under the text, that fades. */
+  .swipe.landed > .row {
+    --landed-wash: inset 0 0 0 100vmax color-mix(in srgb, var(--color-accent) 22%, transparent);
+
+    animation: land-fade 1200ms ease-in forwards;
+  }
+
+  @keyframes land-fade {
+    from,
+    35% {
+      box-shadow: var(--landed-wash);
+    }
+
+    to {
+      box-shadow: inset 0 0 0 100vmax transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .swipe.landed > .row {
+      box-shadow: var(--landed-wash);
+      animation: none;
+    }
   }
 
   .row:focus-visible {

@@ -1,3 +1,4 @@
+import type { BoardSlotRef } from '@modelboard/shared';
 import type { NavItemView, NavRowActions, NavRowMenuView } from '../components/types.ts';
 import type { DragPoint } from '../lib/actions/boardDrag.ts';
 import { navRowAt } from '../lib/actions/navRow.ts';
@@ -14,6 +15,8 @@ const labelOf = (item: NavItemView): string =>
 export interface NavRowCommandsOptions {
   /** A chat was closed from its row, e.g. to leave it if it is on screen. */
   readonly onChatClosed?: (item: NavItemView) => void;
+  /** Rows pinned, or put back by Undo, to highlight where they land. */
+  readonly onPinned?: (refs: readonly BoardSlotRef[]) => void;
 }
 
 /**
@@ -41,8 +44,10 @@ export class NavRowCommands implements NavRowActions {
       const removed = this.#slots.removeMany([ref]);
       this.#tasks.notify(`Unpinned ${labelOf(item)}`, 'Undo', () => {
         this.#slots.restore(removed);
+        this.#options.onPinned?.(removed.map((s) => s.ref));
       });
     } else if (this.#slots.pin(ref)) {
+      this.#options.onPinned?.([ref]);
       this.#tasks.notify(`Pinned ${labelOf(item)}`, 'Undo', () => {
         this.#slots.remove(ref);
       });
