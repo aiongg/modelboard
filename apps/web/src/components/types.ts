@@ -137,6 +137,8 @@ export interface AgentChatData {
   readonly delta: LiveDelta | null;
   /** Composer text not sent yet. */
   readonly draft: string;
+  /** How quotes of the agent's replies name it: its task's key, else its title. */
+  readonly quoteName: string;
   /** Board items attached to the draft. */
   readonly attachments: readonly ItemChipView[];
   /** The chip for an item attached to a message in the transcript. */

@@ -19,6 +19,7 @@
   import { entryTime } from '../../lib/core/history.ts';
   import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
+  import type { QuoteSource } from '../../lib/core/quotes.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type {
     AttachedItem,
@@ -88,6 +89,8 @@
     empty?: Snippet | undefined;
     /** A task session's chat: approvals through asks, the context rail. */
     task?: TranscriptTaskView | undefined;
+    /** The agent's name in quotes of its replies; without it, no text is marked quotable. */
+    quoteName?: string | undefined;
   }
 
   let {
@@ -117,7 +120,14 @@
     footer,
     empty,
     task,
+    quoteName,
   }: Props = $props();
+
+  const quotable = $derived(quoteName !== undefined && variant === 'chat');
+
+  /** The source a quote of the owner's message names (who: null), or of the agent's reply. */
+  const quoteSource = (id: string, at: string, who: string | null): QuoteSource | null =>
+    quotable ? { kind: 'message', entryId: id, who, at: entryTime(at) } : null;
 
   /**
    * The questions of an `AskUserQuestion` request, shown as a question card; null shows the
@@ -370,6 +380,7 @@
           }
         : undefined}
       highlighted={flash === group.id}
+      quoteSource={quoteSource(group.id, group.at, null)}
     />
   {:else if group.kind === 'received'}
     <ReceivedMessage
@@ -382,7 +393,13 @@
       {onOpenFile}
     />
   {:else if group.kind === 'text'}
-    <AssistantText text={group.text} streaming={group.streaming} {linkFile} {onOpenFile} />
+    <AssistantText
+      text={group.text}
+      streaming={group.streaming}
+      {linkFile}
+      {onOpenFile}
+      quoteSource={group.at === null ? null : quoteSource(group.id, group.at, quoteName ?? null)}
+    />
   {:else if group.kind === 'steps'}
     <StepsFold
       label={group.label}

@@ -5,6 +5,7 @@ import {
   isOverlayOpen,
   leaveField,
 } from '../lib/actions/keyboard.ts';
+import { quoteSelection } from '../lib/actions/quoteSelection.ts';
 import { matchShortcut, type Bindings } from '../lib/core/shortcuts.ts';
 import type { Router } from '../lib/routing/router.svelte.ts';
 import { boardPath, isOverlayRoute } from '../lib/routing/routes.ts';
@@ -19,7 +20,8 @@ export interface DeskKeyDeps {
 
 /**
  * The large-screen shell's window `keydown` listener: search, Escape (out of a field, else
- * from a task or chat back to the board) and Enter (into the main text field). Board and task
+ * from a task or chat back to the board), Enter (into the main text field) and Q (quotes the
+ * selected text). Board and task
  * view shortcuts belong to their pages.
  */
 export const deskKeydown = (deps: DeskKeyDeps): ((event: KeyboardEvent) => void) => {
@@ -46,6 +48,9 @@ export const deskKeydown = (deps: DeskKeyDeps): ((event: KeyboardEvent) => void)
           router.navigate(boardPath());
           handled = true;
         }
+        break;
+      case 'quote':
+        handled = quoteSelection();
         break;
       default:
         break;

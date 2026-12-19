@@ -30,6 +30,7 @@
     agentChatActions,
     agentChatData,
     offlineNote,
+    quoteName,
     quotaSources,
     senderTitle,
   } from './agentChat.ts';
@@ -102,6 +103,7 @@
       senderTitle(agents, tasks, projects),
       (agent) => tasks.withAccountSwitches(agent),
       drafts,
+      quoteName(agents, tasks, projects),
     ),
   );
 

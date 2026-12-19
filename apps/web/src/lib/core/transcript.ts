@@ -112,6 +112,8 @@ export type TranscriptGroup =
       /** The entry's transcript position; null for a message the server has not echoed. */
       readonly seq: number | null;
       readonly text: string;
+      /** When it was written. */
+      readonly at: Timestamp;
       readonly attachments: readonly AttachedItem[];
       readonly source: MessageSource;
       readonly delivery: Delivery;
@@ -144,6 +146,8 @@ export type TranscriptGroup =
       readonly id: string;
       readonly text: string;
       readonly streaming: boolean;
+      /** When it was written; null while it streams. */
+      readonly at: Timestamp | null;
     }
   | {
       readonly kind: 'steps';
@@ -310,6 +314,7 @@ export const groupTranscript = ({
       id: entry.id,
       seq: entry.seq,
       text: entry.text,
+      at: entry.createdAt,
       attachments: entry.attachments.map(({ itemId, item }) => ({
         itemId,
         kind: item?.kind ?? null,
@@ -363,7 +368,13 @@ export const groupTranscript = ({
       case 'assistant_text':
         closeFold();
         if (entry.text.trim() !== '') {
-          groups.push({ kind: 'text', id: entry.id, text: entry.text, streaming: false });
+          groups.push({
+            kind: 'text',
+            id: entry.id,
+            text: entry.text,
+            streaming: false,
+            at: entry.createdAt,
+          });
         }
         break;
       case 'thinking':
@@ -434,7 +445,13 @@ export const groupTranscript = ({
   const stored = new Set<string>(entries.map((e) => e.id));
   if (delta?.kind === 'text' && delta.text.trim() !== '' && !stored.has(delta.entryId)) {
     closeFold();
-    groups.push({ kind: 'text', id: delta.entryId, text: delta.text, streaming: true });
+    groups.push({
+      kind: 'text',
+      id: delta.entryId,
+      text: delta.text,
+      streaming: true,
+      at: null,
+    });
   }
   flushWritten();
   closeFold();
@@ -459,6 +476,7 @@ export const groupTranscript = ({
       id: message.id,
       seq: null,
       text: message.text,
+      at: message.createdAt,
       attachments: message.attachments.map(({ itemId }) => ({ itemId, kind: null, title: null })),
       source: 'user',
       delivery: message.state,

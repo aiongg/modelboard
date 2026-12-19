@@ -29,6 +29,7 @@
   import { backgroundRows } from '../../lib/core/backgroundTasks.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
+  import QuoteButton from '../molecules/QuoteButton.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
   import RewindConfirm from '../molecules/RewindConfirm.svelte';
   import ModelEffortPicker from '../molecules/ModelEffortPicker.svelte';
@@ -78,6 +79,8 @@
   const liveWorkflow = (toolUseId: string) =>
     bgRows.find((row) => row.toolUseId === toolUseId)?.workflow ?? null;
   let chatEl = $state<HTMLElement>();
+  let footerEl = $state<HTMLElement>();
+  let composer = $state<ReturnType<typeof Composer>>();
 
   /** Scrolls to a tool step, opening the folded steps that hold it first. */
   const showStep = async (toolUseId: string) => {
@@ -269,6 +272,7 @@
       rewindTo = entryId;
     }}
     {focus}
+    quoteName={chat.quoteName}
     header={chat.forkedFrom ? forkLine : undefined}
     footer={rowOffer && !askingNow ? offerRow : undefined}
     empty={agent.pendingPickup && !agent.pendingPickup.fork ? waiting : undefined}
@@ -307,7 +311,14 @@
       <PickupOffer reason={rowOffer.reason} detail={describeOffer(rowOffer)} onPickUp={pickUp} />
     {/if}
   {/snippet}
-  <div class="footer" data-pan-ignore>
+  <QuoteButton
+    root={chatEl}
+    floor={footerEl}
+    onQuote={(quote) => {
+      composer?.addQuote(quote);
+    }}
+  />
+  <div class="footer" data-pan-ignore bind:this={footerEl}>
     {#if chat.error}
       <div class="error" role="alert">
         <span class="error-text">{chat.error}</span>
@@ -333,6 +344,7 @@
     {/if}
     <BackgroundTasksChip rows={bgRows} onOpenStep={showStep} />
     <Composer
+      bind:this={composer}
       running={busy}
       {compact}
       draft={chat.draft}

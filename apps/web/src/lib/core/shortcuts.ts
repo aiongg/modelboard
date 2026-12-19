@@ -7,6 +7,7 @@ export type ShortcutId =
   | 'tileUp'
   | 'tileDown'
   | 'escape'
+  | 'quote'
   | 'rowPin'
   | 'rowClose'
   | 'rowMenu'
@@ -61,6 +62,13 @@ export const SHORTCUTS: readonly ShortcutSpec[] = [
     label: 'Leave the text field, or close',
     binding: 'Escape',
     whileTyping: true,
+    repeats: false,
+  },
+  {
+    id: 'quote',
+    label: 'Quote the selected text in the message',
+    binding: 'Q',
+    whileTyping: false,
     repeats: false,
   },
   ...(
