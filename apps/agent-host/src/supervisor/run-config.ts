@@ -62,15 +62,13 @@ export class RunConfigChanges {
   async #afterTurn(agentId: AgentId, then: () => Promise<void>): Promise<void> {
     const { bus, repos, logger } = this.#d;
     const inTurn = (agent: Agent | undefined) => agent !== undefined && IN_TURN.has(agent.status);
-    let ended = false;
     let finish: (() => void) | null = null;
     const unsubscribe = bus.subscribe((e) => {
       if (!('event' in e) || e.event.type !== 'agent.upserted') return;
-      if (e.event.agent.id !== agentId || inTurn(e.event.agent)) return;
-      ended = true;
-      finish?.();
+      if (e.event.agent.id === agentId && !inTurn(e.event.agent)) finish?.();
     });
-    if (ended || !inTurn(await repos.agents.findById(agentId))) {
+    // Read after subscribing: a turn that ends from here on is seen by one or the other.
+    if (!inTurn(await repos.agents.findById(agentId))) {
       unsubscribe();
       await then();
       return;
