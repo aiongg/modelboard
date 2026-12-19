@@ -2,7 +2,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node
 import { readFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { FALLBACK_MODELS, newAgentId } from '@modelboard/shared';
+import { FALLBACK_MODELS, newAgentId, toTimestamp } from '@modelboard/shared';
 import type {
   AgentId,
   CreatePairingCodeResponse,
@@ -156,8 +156,8 @@ describe('machines', () => {
     const update = {
       release: 'later',
       attempts: 2,
-      lastAttemptAt: '2026-12-18T09:00:00.000Z',
-      nextAttemptAt: '2026-12-18T09:40:00.000Z',
+      lastAttemptAt: toTimestamp(new Date('2026-12-18T09:00:00.000Z')),
+      nextAttemptAt: toTimestamp(new Date('2026-12-18T09:40:00.000Z')),
     };
     await start({ hub: 2000, machine: 1000 }, { updateAttempt: () => Promise.resolve(update) });
     await pair();
