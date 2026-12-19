@@ -1,6 +1,7 @@
 import type { ProjectId } from '@modelboard/shared';
 import { SvelteMap } from 'svelte/reactivity';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
+import type { NavView } from '../core/projectTree.ts';
 import { NAV_WIDTH_DEFAULT, RAIL_WIDTH_DEFAULT, type ShellPrefs } from '../core/shellLayout.ts';
 
 const NAV_PINNED_KEY = 'navPinned';
@@ -12,6 +13,8 @@ const RAIL_WIDTH_KEY = 'railWidth';
 const RAIL_LAST_KEY = 'railLast';
 /** The group the side nav shows: `all` or a top-level folder's id. */
 const NAV_GROUP_KEY = 'navGroup';
+/** The nav's lower list: `folders` or `recent`. */
+const NAV_VIEW_KEY = 'navView';
 /** Collapsed or expanded, per tree row, under this prefix and the row's key. */
 const NAV_NODE_PREFIX = 'navNode:';
 /** Ids of projects a chat was started in, newest first, separated by spaces. */
@@ -44,6 +47,8 @@ export class DevicePrefsStore {
 
   /** The group the side nav shows: `all` or a top-level folder's id. */
   navGroup = $state('all');
+  /** The nav's lower list: the group's folders, or its recent items. */
+  navView = $state<NavView>('folders');
   /** Projects a chat was started in, newest first. */
   recentChatProjects = $state<readonly ProjectId[]>([]);
   /** Tasks and chats marked "New" in the nav until opened, by `navKey`. */
@@ -66,6 +71,7 @@ export class DevicePrefsStore {
     this.navPinned = saved[NAV_PINNED_KEY] === true;
     const group = saved[NAV_GROUP_KEY];
     this.navGroup = typeof group === 'string' ? group : 'all';
+    this.navView = saved[NAV_VIEW_KEY] === 'recent' ? 'recent' : 'folders';
     const recent = saved[RECENT_CHAT_PROJECTS_KEY];
     this.recentChatProjects =
       typeof recent === 'string' ? (recent.split(' ').filter(Boolean) as ProjectId[]) : [];
@@ -123,6 +129,11 @@ export class DevicePrefsStore {
   setNavGroup(group: string): void {
     this.navGroup = group;
     this.#storage.save(NAV_GROUP_KEY, group);
+  }
+
+  setNavView(view: NavView): void {
+    this.navView = view;
+    this.#storage.save(NAV_VIEW_KEY, view);
   }
 
   /** Whether a tree row is open: as the owner left it, else `fallback`. */

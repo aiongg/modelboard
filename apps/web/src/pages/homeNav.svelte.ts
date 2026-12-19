@@ -6,7 +6,10 @@ import {
   groupOrAll,
   projectTree,
   projectsOfGroup,
+  recentList,
   type NavGroup,
+  type NavView,
+  type RecentList,
 } from '../lib/core/projectTree.ts';
 import type { DevicePrefsStore } from '../lib/state/devicePrefsStore.svelte.ts';
 import type { ProjectFoldersStore } from '../lib/state/projectFoldersStore.svelte.ts';
@@ -21,7 +24,7 @@ const startsOpen = (key: string): boolean => key.startsWith('f:');
 
 /**
  * What the side nav shows under the search field, for both shells: the pinned rows, the group
- * switcher and the shown group's tree, over the owner's folders and the open tasks and chats.
+ * switcher, and the shown group's tree or Recent list, over the owner's folders and the open tasks and chats.
  */
 export class HomeNav {
   readonly #views: TaskNavViews;
@@ -73,6 +76,15 @@ export class HomeNav {
   readonly groupProjects: readonly ProjectId[] = $derived.by(() =>
     projectsOfGroup(this.#folders.view, this.group),
   );
+  /** The Recent view's rows: the shown group's open items that are not pinned. */
+  readonly recent: RecentList<NavItemView> = $derived.by(() =>
+    recentList(this.groupProjects, this.#byProject, this.#now()),
+  );
+
+  /** Folders or Recent, as last picked on this device. */
+  get view(): NavView {
+    return this.#prefs.navView;
+  }
 
   constructor(
     views: TaskNavViews,
@@ -101,6 +113,10 @@ export class HomeNav {
 
   setIdleOpen = (open: boolean): void => {
     this.#prefs.setNavNodeOpen(IDLE_PINS_KEY, open);
+  };
+
+  setView = (view: NavView): void => {
+    this.#prefs.setNavView(view);
   };
 
   setGroup = (id: string): void => {

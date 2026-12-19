@@ -324,7 +324,10 @@
     onUnpinIdle={() => {
       unpinIdle(slots, tasks, homeNav.idlePins);
     }}
+    view={homeNav.view}
+    onView={homeNav.setView}
     tree={homeNav.tree}
+    recent={homeNav.recent}
     isNodeOpen={homeNav.isOpen}
     onNodeOpen={homeNav.setOpen}
     onNewIn={(project: ProjectId) => {
