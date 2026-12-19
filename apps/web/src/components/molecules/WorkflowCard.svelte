@@ -10,6 +10,7 @@
     WORKFLOW_TOOL,
     workflowCounts,
     workflowDuration,
+    workflowLine,
     workflowOutcome,
   } from '../../lib/core/workflow.ts';
   import Icon from '../atoms/Icon.svelte';
@@ -33,7 +34,7 @@
 
   const TICK_MS = 5_000;
   const MARKS = { done: CircleCheck, failed: CircleX, stopped: CircleStop } as const;
-  const TITLES = { done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const;
+  const TITLES = { running: 'Running', done: 'Done', failed: 'Failed', stopped: 'Stopped' } as const;
 
   let open = $state(false);
   let now = $state(Date.now());
@@ -43,10 +44,13 @@
   const outcome = $derived(workflowOutcome(step, live, running));
   const counts = $derived(workflow ? workflowCounts(workflow) : null);
   const label = $derived(toolInputSummary(WORKFLOW_TOOL, step.input) || WORKFLOW_TOOL);
-  const ranFor = $derived.by(() => {
-    if (outcome === 'running' || !step.workflow) return '';
-    const ms = workflowDuration(step.workflow);
-    return ms === null ? '' : durationLabel(ms);
+  /** "315 of 480 done · 2,140 tool calls · ran 18m", over the agent list. */
+  const line = $derived.by(() => {
+    if (!workflow) return '';
+    const ms = outcome === 'running' || !step.workflow ? null : workflowDuration(step.workflow);
+    return [workflowLine(workflow), ms === null ? '' : `ran ${durationLabel(ms)}`]
+      .filter((part) => part !== '')
+      .join(' · ');
   });
   const error = $derived(step.result?.isError === true ? step.result.text : null);
 
@@ -85,13 +89,11 @@
       <WorkflowGrid {workflow} />
       <span class="meta">{counts.done}/{counts.total}</span>
     {/if}
-    {#if ranFor !== ''}
-      <span class="meta">{ranFor}</span>
-    {/if}
   </button>
   {#if open}
     <div class="details">
       {#if workflow}
+        <p class="line">{TITLES[outcome]} · {line}</p>
         <WorkflowAgents {workflow} {now} id={step.toolUseId} />
       {:else if error === null}
         <p class="none">{outcome === 'running' ? 'Starting…' : 'No agents reported'}</p>
@@ -188,6 +190,7 @@
     background: var(--color-surface);
   }
 
+  .line,
   .none {
     margin: 0;
     padding: var(--space-1) var(--space-2);
