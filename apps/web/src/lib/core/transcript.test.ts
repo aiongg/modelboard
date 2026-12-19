@@ -157,6 +157,35 @@ describe('groupTranscript', () => {
     expect(groups.at(-1)).toMatchObject({ tone: 'error', text: 'Rate limited' });
   });
 
+  it('shows a workflow on its own where it ran, between the folds around it', () => {
+    const entries = [
+      user('u1'),
+      tool('r1', 'Read'),
+      tool('w1', 'Workflow'),
+      tool('b1', 'Bash'),
+      text('a1'),
+      done('d1'),
+      user('u2'),
+      text('a2'),
+    ];
+    const groups = groupTranscript({ entries });
+    expect(shape(groups)).toEqual([
+      'user:u1:delivered',
+      'steps:Read 1 file',
+      'workflow:w1',
+      'steps:Ran 1 command',
+      'text:a1',
+      'user:u2:delivered',
+      'text:a2',
+    ]);
+    // One a sub-agent started stays in its parent's steps.
+    const nested = [user('u3'), tool('s1', 'Agent'), tool('w2', 'Workflow', { parent: 's1' })];
+    expect(shape(groupTranscript({ entries: nested }))).toEqual([
+      'user:u3:delivered',
+      'steps:Ran 1 subagent',
+    ]);
+  });
+
   it('shows a message sent during a turn after that turn, queued until it ends', () => {
     const running = [user('u1'), tool('r1', 'Read'), user('u2'), text('a1')];
     expect(shape(groupTranscript({ entries: running }))).toEqual([

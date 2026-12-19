@@ -28,6 +28,7 @@ import {
   type PacketBrief,
 } from './protocol.ts';
 import { summariseTools } from './toolSummary.ts';
+import { WORKFLOW_TOOL } from './workflow.ts';
 import type { RunChoice } from './runChoice.ts';
 
 type EntryOf<K extends AgentEntry['kind']> = Extract<AgentEntry, { kind: K }>;
@@ -156,6 +157,12 @@ export type TranscriptGroup =
       /** Some tool call failed. */
       readonly failed: boolean;
     }
+  | {
+      /** A top-level Workflow call, where it ran in the turn, out of the steps fold. */
+      readonly kind: 'workflow';
+      readonly id: string;
+      readonly step: ToolStep;
+    }
   | { readonly kind: 'permission'; readonly id: string; readonly request: PermissionRequestEntry }
   | {
       /** Board items the turn created or changed, once each, after its reply. */
@@ -214,6 +221,7 @@ const someTool = (steps: readonly MutableToolStep[], test: (s: MutableToolStep) 
 /**
  * Turns a transcript into what the chat shows: user bubbles, folded messages from other agents,
  * assistant text, and one fold per run of steps (thinking, tool calls with their subagent calls nested) between two texts.
+ * A workflow the agent started stands alone where it ran, between the folds before and after it.
  * Permission requests, notices and failed turns stand alone; finished turns show nothing.
  * The board items a turn wrote with the board tools follow its reply, minus those it deleted.
  *
@@ -382,6 +390,9 @@ export const groupTranscript = ({
           parent.children.push(step);
         } else if (!entry.parentToolUseId && isTaskToolCall(entry.name, entry.result)) {
           // Left out of the chat; the context rail shows what it produced.
+        } else if (!entry.parentToolUseId && entry.name === WORKFLOW_TOOL) {
+          closeFold();
+          groups.push({ kind: 'workflow', id: entry.id, step });
         } else {
           addStep(entry.id, step);
         }

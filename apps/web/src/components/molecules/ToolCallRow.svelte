@@ -6,15 +6,14 @@
   import Wrench from '@lucide/svelte/icons/wrench';
   import { toolInputSummary } from '../../lib/core/toolSummary.ts';
   import { toolLabel } from '../../lib/core/toolLabel.ts';
-  import { workflowCounts } from '../../lib/core/workflow.ts';
+  import { WORKFLOW_TOOL } from '../../lib/core/workflow.ts';
   import type { Step } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import Spinner from '../atoms/Spinner.svelte';
-  import WorkflowGrid from '../atoms/WorkflowGrid.svelte';
   import ImageLightbox from './ImageLightbox.svelte';
   import SubagentRow from './SubagentRow.svelte';
   import ToolCallRow from './ToolCallRow.svelte';
-  import WorkflowAgents from './WorkflowAgents.svelte';
+  import WorkflowCard from './WorkflowCard.svelte';
 
   interface Props {
     step: Step;
@@ -46,11 +45,6 @@
 
   let expanded = $state(false);
 
-  const workflow = $derived(
-    step.kind === 'tool' ? (step.workflow ?? liveWorkflow?.(step.toolUseId) ?? null) : null,
-  );
-  const workflowCount = $derived(workflow ? workflowCounts(workflow) : null);
-
   const summary = $derived(step.kind === 'tool' ? toolInputSummary(step.name, step.input) : '');
   const failed = $derived(step.kind === 'tool' && step.result?.isError === true);
   const inProgress = $derived(step.kind === 'tool' && step.result === null && running);
@@ -68,6 +62,10 @@
 
 {#if step.kind === 'tool' && step.subagent && loadStepEntries}
   <SubagentRow {step} subagent={step.subagent} {running} {loadStepEntries} onOpen={onOpenStep} />
+{:else if step.kind === 'tool' && step.name === WORKFLOW_TOOL}
+  <li class="step">
+    <WorkflowCard {step} {running} {loadStepEntries} {onOpenStep} {toolImage} {liveWorkflow} />
+  </li>
 {:else}
   <li
     class="step"
@@ -88,11 +86,7 @@
         {step.kind === 'tool' ? toolLabel(step.name) : 'Thinking'}
       </span>
       <span class="summary">{step.kind === 'tool' ? summary : step.text}</span>
-      {#if workflow && workflowCount && workflow.agents.length > 0}
-        <WorkflowGrid {workflow} />
-        <span class="count">{workflowCount.done}/{workflowCount.total}</span>
-      {/if}
-      {#if inProgress || (workflow !== null && step.kind === 'tool' && step.workflow === null)}
+      {#if inProgress}
         <Spinner size={11} label="Running" />
       {:else if failed}
         <span class="error-icon" title="Failed"><Icon icon={CircleAlert} size={13} /></span>
@@ -103,9 +97,6 @@
         {#if step.kind === 'thinking'}
           <p class="thinking">{step.text}</p>
         {:else}
-          {#if workflow}
-            <WorkflowAgents {workflow} now={Date.now()} id={step.toolUseId} />
-          {/if}
           <p class="label">Input</p>
           <pre class="code">{inputText}</pre>
           <p class="label">{failed ? 'Error' : 'Result'}</p>

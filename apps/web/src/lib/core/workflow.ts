@@ -1,4 +1,4 @@
-import type { WorkflowAgent, WorkflowProgress } from '@modelboard/shared';
+import type { ToolResult, WorkflowAgent, WorkflowProgress } from '@modelboard/shared';
 import { durationLabel } from './backgroundTasks.ts';
 
 /** Agents of one phase, in start order; `title` is null for agents without a phase. */
@@ -6,6 +6,45 @@ export interface WorkflowGroup {
   readonly title: string | null;
   readonly agents: readonly WorkflowAgent[];
 }
+
+/** The tool that starts a workflow run. */
+export const WORKFLOW_TOOL = 'Workflow';
+
+/**
+ * How a workflow run stands. `stopped`: it ended with agents left waiting or working and no
+ * error, or it ended and nothing says how.
+ */
+export type WorkflowOutcome = 'running' | 'done' | 'failed' | 'stopped';
+
+/**
+ * A Workflow call's outcome from its stored final progress, else from its live progress (null
+ * once the run is no longer a background task) and whether its turn still runs.
+ */
+export const workflowOutcome = (
+  call: { readonly result: ToolResult | null; readonly workflow: WorkflowProgress | null },
+  live: WorkflowProgress | null,
+  turnRunning: boolean,
+): WorkflowOutcome => {
+  const { result, workflow } = call;
+  if (workflow === null && (live !== null || (result === null && turnRunning))) return 'running';
+  if (result?.isError === true || workflow?.agents.some((a) => a.state === 'failed')) {
+    return 'failed';
+  }
+  if (workflow === null || workflow.agents.some((a) => a.state !== 'done')) return 'stopped';
+  return 'done';
+};
+
+/** From its agents' first start to the last end; null when no agent ran. */
+export const workflowDuration = (workflow: WorkflowProgress): number | null => {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const agent of workflow.agents) {
+    if (agent.startedAt === null) continue;
+    start = Math.min(start, agent.startedAt);
+    end = Math.max(end, agent.startedAt + (agent.durationMs ?? 0));
+  }
+  return end >= start ? end - start : null;
+};
 
 /** Groups agents by phase: the script's phases in order, then any others as they appear. */
 export const workflowGroups = (workflow: WorkflowProgress): WorkflowGroup[] => {
