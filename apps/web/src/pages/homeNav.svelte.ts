@@ -1,6 +1,7 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import type { ProjectId } from '@modelboard/shared';
 import type { GroupOptionView, NavItemView, NavTreeView } from '../components/types.ts';
+import { splitIdlePins } from '../lib/core/idlePins.ts';
 import {
   groupOrAll,
   projectTree,
@@ -11,6 +12,9 @@ import type { DevicePrefsStore } from '../lib/state/devicePrefsStore.svelte.ts';
 import type { ProjectFoldersStore } from '../lib/state/projectFoldersStore.svelte.ts';
 import { newChatProject } from './newChat.ts';
 import type { Listed, TaskNavViews } from './taskNavViews.ts';
+
+/** Where the idle pins' fold keeps whether it is open; it starts closed. */
+const IDLE_PINS_KEY = 'pins:idle';
 
 /** Row keys that start open: folders. Projects and the quiet row start closed. */
 const startsOpen = (key: string): boolean => key.startsWith('f:');
@@ -45,7 +49,17 @@ export class HomeNav {
     }
     return byProject;
   });
-  readonly pinned: readonly NavItemView[] = $derived.by(() => this.#views.pinned(this.#listed()));
+  readonly #pins = $derived.by(() =>
+    splitIdlePins(
+      this.#views.pinned(this.#listed()),
+      (item) => this.#views.pinnedAtOf(item.ref),
+      this.#now(),
+    ),
+  );
+  /** The pinned rows in board order, without the idle ones. */
+  readonly pinned: readonly NavItemView[] = $derived(this.#pins.active);
+  /** Pins with no recent activity (`isIdlePin`), in board order: folded after the others. */
+  readonly idlePins: readonly NavItemView[] = $derived(this.#pins.idle);
   readonly tree: readonly NavTreeView[] = $derived.by(() =>
     this.#views.treeView(
       projectTree(this.#folders.view, this.group, (id) =>
@@ -79,6 +93,14 @@ export class HomeNav {
 
   setOpen = (key: string, open: boolean): void => {
     this.#prefs.setNavNodeOpen(key, open);
+  };
+
+  get idleOpen(): boolean {
+    return this.#prefs.navNodeOpen(IDLE_PINS_KEY, false);
+  }
+
+  setIdleOpen = (open: boolean): void => {
+    this.#prefs.setNavNodeOpen(IDLE_PINS_KEY, open);
   };
 
   setGroup = (id: string): void => {

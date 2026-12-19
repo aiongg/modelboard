@@ -13,7 +13,7 @@ import {
 import { clipInsets, ZoomHandoff, ZOOM_HANDOFF_MS } from './zoomHandoff.ts';
 
 const ref = (id: string): BoardSlotRef => ({ kind: 'task', id: id as TaskId });
-const slot = (index: number, id: string): BoardSlot => ({ index, ref: ref(id) });
+const slot = (index: number, id: string): BoardSlot => ({ index, ref: ref(id), pinnedAt: null });
 const order = (slots: readonly BoardSlot[]) => slots.map((s) => `${String(s.index)}:${s.ref.id}`);
 
 describe('shownSlotCount', () => {

@@ -176,7 +176,7 @@ export const buildTestApp = async (
   });
   const app = createApp({
     useCases,
-    boardSlots: makeBoardSlotUseCases({ repos, tx, events: hub }),
+    boardSlots: makeBoardSlotUseCases({ repos, tx, clock: systemClock, events: hub }),
     projectFolders: makeProjectFolderUseCases({ repos, tx, events: hub }),
     githubSummaries: makeGithubSummaryUseCases({
       repos,

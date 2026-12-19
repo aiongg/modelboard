@@ -138,7 +138,7 @@ describe('import of a machine', () => {
     expect((await hub.deps.repos.projects.findById(hubLr))?.machineId).toBeNull();
 
     expect(await hub.deps.repos.boardSlots.list()).toEqual([
-      { index: 0, ref: { kind: 'task', id: macThree.id } },
+      { index: 0, ref: { kind: 'task', id: macThree.id }, pinnedAt: null },
     ]);
     expect(
       await hubDb.db.selectFrom('board_slots').select('machine_id').executeTakeFirst(),

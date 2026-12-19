@@ -313,6 +313,8 @@ export interface BoardSlotsTable {
   ref_id: string;
   /** Null: this instance. */
   machine_id: string | null;
+  /** ISO time it was last pinned or moved; null when a release without it wrote the row. */
+  pinned_at: string | null;
 }
 
 /** A folder of the owner's projects; a deleted one stays as a tombstone. */
