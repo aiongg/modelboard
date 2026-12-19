@@ -106,9 +106,8 @@ describe('agentsWithWrites', () => {
     ];
     const agents = new Map([[agentId, { id: agentId, taskId: null }]]);
     expect([...agentsWithWrites(agents, writes).keys()]).toEqual([agentId]);
-    expect(withSlotWrites([{ index: 3, ref: { kind: 'chat', id: agentId } }], writes)).toEqual([
-      { index: 3, ref: { kind: 'chat', id: agentId } },
-    ]);
+    const slot = { index: 3, ref: { kind: 'chat', id: agentId }, pinnedAt: null } as const;
+    expect(withSlotWrites([slot], writes)).toMatchObject([{ index: 3, ref: slot.ref }]);
   });
 
   it('shows a chat of a task as closed, not gone, while its close is on the way', () => {

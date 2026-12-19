@@ -36,11 +36,11 @@ export class NavRowCommands implements NavRowActions {
 
   readonly pin = (item: NavItemView): void => {
     const { ref } = item;
-    const slot = this.#slots.slotOf(ref);
-    if (slot !== null) {
-      this.#slots.remove(ref);
+    if (this.#slots.isPinned(ref)) {
+      // Undo puts it back with its pin time, so an idle pin stays idle.
+      const removed = this.#slots.removeMany([ref]);
       this.#tasks.notify(`Unpinned ${labelOf(item)}`, 'Undo', () => {
-        this.#slots.place(ref, slot);
+        this.#slots.restore(removed);
       });
     } else if (this.#slots.pin(ref)) {
       this.#tasks.notify(`Pinned ${labelOf(item)}`, 'Undo', () => {
