@@ -171,6 +171,36 @@ describe('SQLite migrations', () => {
     expect(docs[0]?.body).toBe(`${prose}\n${limit}\nAL-1 open`);
   });
 
+  it('give open default-titled tasks their first chat’s title, and pass over chat-less ones', async () => {
+    const database = open(join(dir, 'board.db'));
+    await runMigrations(database, '0023_machine_replicas');
+    await seed(database);
+    await runMigrations(database, '0037_drop_limit_notes');
+    const db = database.db as never;
+    const { rows: projects } = await sql<{ id: string }>`select id from projects`.execute(db);
+    const project = projects[0]?.id ?? '';
+    const task = (id: string, number: number, title: string) =>
+      sql`
+        insert into tasks (id, project_id, number, parent_id, requester_id, rank, title, state,
+          lifecycle, start_when_ready, owner_review, priority, starred, created_by, aliases,
+          labels, plugin_data, close_evidence, created_at, updated_at)
+        values (${id}, ${project}, ${number}, null, null, ${number}, ${title}, '', 'open', 0, 0,
+          null, 0, 'owner', '[]', '[]', '{}', '[]', 'a', 'a')
+      `.execute(db);
+    await task('chatless', 1, 'New agent');
+    await task('titled', 2, 'New task');
+    await sql`update agents set task_id = 'titled'`.execute(db);
+    await runMigrations(database);
+
+    const { rows } = await sql<{ id: string; title: string }>`
+      select id, title from tasks order by id
+    `.execute(db);
+    expect(rows).toEqual([
+      { id: 'chatless', title: 'New agent' },
+      { id: 'titled', title: 'Build parser' },
+    ]);
+  });
+
   it('maps MCP server scopes to JSON and moves their secrets to the global scope', async () => {
     const database = open(join(dir, 'board.db'));
     await runMigrations(database, '0030_project_deleted');
