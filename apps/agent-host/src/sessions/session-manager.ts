@@ -190,6 +190,15 @@ const takenIn = (mark: UserMessageMark): UserMessageMark => ({
   awaitingStep: false,
 });
 
+/** A message sent into the loop's running turn. */
+interface MidTurnMessage {
+  message: PendingMessage;
+  /** As stored before it went into the turn. */
+  mark: UserMessageMark;
+  /** The transcript shows where the turn took it in. */
+  taken: boolean;
+}
+
 /** A stored message waiting for its turn. */
 interface PendingMessage {
   id: EntryId;
@@ -297,16 +306,7 @@ class AgentState {
   /** The loop's running turn answers a handoff request. */
   handoffTurn = false;
   /** Messages sent into the loop's current turn, with their marks. */
-  midTurn = new Map<
-    EntryId,
-    {
-      message: PendingMessage;
-      /** As stored before it went into the turn. */
-      mark: UserMessageMark;
-      /** The transcript shows where the turn took it in. */
-      taken: boolean;
-    }
-  >();
+  midTurn = new Map<EntryId, MidTurnMessage>();
   /**
    * The turn the user last stopped (`turns`) and when (ms), to ignore repeated taps. `followOn`:
    * the turn now runs a message that Stop left, which a tap soon after the Stop must not stop.
@@ -527,6 +527,37 @@ export class SessionManager {
       if (!sent.taken) unplaced.push(takenIn(sent.mark));
     }
     this.#publishTaken(agentId, unplaced);
+  }
+
+  /**
+   * The session answers `sent`'s prompt line. Of the `earlier` messages, those with no line of
+   * their own (a step's `queued_command`) are on that line, ahead of `sent`: their marks point
+   * at it, each from its block. Returns the marks to show as taken in, in line order.
+   */
+  async #placeJoined(
+    state: AgentState,
+    sent: MidTurnMessage,
+    earlier: readonly MidTurnMessage[],
+  ): Promise<UserMessageMark[]> {
+    const index = state.session.index;
+    const lineUuid = sent.message.id;
+    // The file is written in order: once the prompt's line is in, every line before it is.
+    for (let attempt = 1; index && attempt <= CONFIRM_ATTEMPTS; attempt++) {
+      await index.update();
+      if (index.userLine(lineUuid) !== undefined) break;
+      await delay(CONFIRM_RETRY_MS);
+    }
+    const joined = earlier.filter((m) => index?.userLine(m.message.id) === undefined);
+    if (joined.length > 0) {
+      const line = [...joined, sent];
+      const starts = messageBlockStarts(line.map((m) => m.message.prompt));
+      await Promise.all(
+        line.map((m, i) =>
+          this.#d.repos.marks.setClaudeRef(m.message.id, lineUuid, starts[i] ?? 0),
+        ),
+      );
+    }
+    return [...earlier, sent].filter((m) => !m.taken).map((m) => takenIn(m.mark));
   }
 
   /** Taken in after the last check: the transcript stops showing them as waiting. */
@@ -1642,11 +1673,19 @@ export class SessionManager {
         const id = output.uuid as EntryId;
         const sent = state.midTurn.get(id);
         if (state.live?.marker !== marker || !sent) return;
-        state.midTurn.delete(id);
-        if (!sent.taken) {
-          // It shows after the turn it missed, and what follows it is its answer.
+        // Claude Code runs every message still queued when a turn ends as one prompt line,
+        // under the last one's uuid: the ones sent before this one that the turn did not take
+        // in went in with it.
+        const earlier: MidTurnMessage[] = [];
+        for (const [otherId, other] of state.midTurn) {
+          if (otherId === id) break;
+          if (!other.taken) earlier.push(other);
+        }
+        for (const m of [...earlier, sent]) state.midTurn.delete(m.message.id);
+        if (earlier.length > 0 || !sent.taken) {
+          // They show after the turn they missed, and what follows them is their answer.
           records
-            .takeIn(agentId, () => Promise.resolve([takenIn(sent.mark)]), { anchor: true })
+            .takeIn(agentId, () => this.#placeJoined(state, sent, earlier), { anchor: true })
             .catch(fail);
         }
         if (state.afterResult) this.#runUntaken(agentId, state);

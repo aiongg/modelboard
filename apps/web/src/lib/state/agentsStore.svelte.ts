@@ -323,7 +323,15 @@ export class AgentsStore {
     }
     const fresh = rewinds.filter((r) => !seen.has(r.id));
     for (const r of fresh) seen.add(r.id);
-    // A rewind made here is shown when its write is saved (`rewindSaved`).
+    // A rewind made here is shown when its write is saved (`rewindSaved`), from the start of
+    // the prompt line the server cut: messages that went in with the one rewound to go too.
+    for (const r of fresh) {
+      const mine = this.#rewinding.get(r.id);
+      if (mine && r.fromSeq < mine.fromSeq) {
+        mine.fromSeq = r.fromSeq;
+        this.#dropFrom(agent.id, r.fromSeq);
+      }
+    }
     const others = fresh.filter((r) => !this.#rewinding.has(r.id));
     if (others.length === 0) return;
     if (!this.loaded.has(agent.id) && !this.#loading.has(agent.id)) return;
@@ -359,9 +367,11 @@ export class AgentsStore {
 
   /** The server cut the conversation: fetches the transcript from there and sends what waited. */
   rewindSaved(agentId: AgentId, rewindId: RewindId, fromSeq: number): void {
+    const local = this.#rewinding.get(rewindId)?.fromSeq ?? fromSeq;
     this.#rewinding.delete(rewindId);
-    this.#rewindsSeen.get(agentId)?.add(rewindId);
-    this.#reloadFrom(agentId, fromSeq);
+    // Until the agent with the rewind arrives, its cut may start earlier on the message's line:
+    // `#noteRewinds` reloads from there then.
+    this.#reloadFrom(agentId, Math.min(fromSeq, local));
     if (!this.#held(agentId)) void this.#deliverWaiting(agentId);
   }
 
