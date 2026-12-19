@@ -17,7 +17,7 @@ const setup = (list: MachineSummary[]) => {
   const moveMock = vi.fn<MachineGateway['move']>();
   const previewMock = vi.fn<MachineGateway['movePreview']>();
   const gateway: MachineGateway = {
-    list: () => Promise.resolve(list),
+    list: () => Promise.resolve({ machines: list }),
     remove: () => Promise.resolve(),
     update: (id) => Promise.resolve(machine(id)),
     createPairingCode: () => Promise.reject(new Error('unused')),

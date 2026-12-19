@@ -154,9 +154,7 @@ export class SelfUpdater {
       release: attempt.release,
       attempts: attempt.attempts,
       lastAttemptAt: toTimestamp(new Date(attempt.lastAttemptAt)),
-      nextAttemptAt: toTimestamp(
-        new Date(attempt.lastAttemptAt + retryDelayMs(attempt.attempts)),
-      ),
+      nextAttemptAt: toTimestamp(new Date(attempt.lastAttemptAt + retryDelayMs(attempt.attempts))),
     };
   }
 
