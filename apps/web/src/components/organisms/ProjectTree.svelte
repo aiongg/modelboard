@@ -234,11 +234,7 @@
     left: calc(var(--space-2) + 7px);
     z-index: 2;
     width: calc(var(--depth, 0) * var(--indent));
-    background: repeating-linear-gradient(
-      90deg,
-      var(--guide) 0 1px,
-      transparent 1px var(--indent)
-    );
+    background: repeating-linear-gradient(90deg, var(--guide) 0 1px, transparent 1px var(--indent));
     pointer-events: none;
   }
 

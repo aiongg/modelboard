@@ -19,8 +19,15 @@
     touch?: boolean;
   }
 
-  let { items, recent, currentId, onSelect, dragRow, lifted = null, touch = false }: Props =
-    $props();
+  let {
+    items,
+    recent,
+    currentId,
+    onSelect,
+    dragRow,
+    lifted = null,
+    touch = false,
+  }: Props = $props();
 
   let all = $state(false);
   const shown = $derived(all ? items : recent);

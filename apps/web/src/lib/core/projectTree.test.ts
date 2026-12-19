@@ -154,6 +154,16 @@ describe('recentList', () => {
       'a-old',
       'b-stalled',
     ]);
-    expect(ids(list.recent)).toEqual(['a-new', 'b-mid', 'c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'b-stalled']);
+    expect(ids(list.recent)).toEqual([
+      'a-new',
+      'b-mid',
+      'c0',
+      'c1',
+      'c2',
+      'c3',
+      'c4',
+      'c5',
+      'b-stalled',
+    ]);
   });
 });
