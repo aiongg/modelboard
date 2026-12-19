@@ -7,8 +7,8 @@
   import type { RailCatchupView } from '../types.ts';
 
   /**
-   * "Catch-up": the task's catch-up text under a header with its age and a refresh
-   * button. A refresh in progress shows a spinner and cannot be asked for again.
+   * "Needs you": the task's owner queue under a header with its age and a refresh
+   * button. Without text one muted line says nothing waits. A refresh in progress shows a spinner and cannot be asked for again.
    */
   interface Props {
     view: RailCatchupView;
@@ -22,12 +22,12 @@
 
 <section>
   <div class="head">
-    <h3 class="heading">Catch-up</h3>
+    <h3 class="heading">Needs you</h3>
     {#if view.updated !== null}<span class="when">{view.updated}</span>{/if}
     <button
       type="button"
       class="refresh"
-      aria-label="Refresh catch-up"
+      aria-label="Refresh needs you"
       disabled={view.refreshing}
       onclick={onRefresh}
     >
@@ -42,6 +42,8 @@
   {/if}
   {#if view.text !== ''}
     <div class="text"><Markdown source={view.text} {linkTask} {onOpenTask} /></div>
+  {:else if !view.refreshing}
+    <p class="empty">Nothing needs you</p>
   {/if}
 </section>
 
@@ -103,6 +105,13 @@
 
   .note.failed {
     color: var(--color-danger);
+  }
+
+  .empty {
+    margin: 0;
+    padding: 0 var(--space-1);
+    color: var(--color-ink-muted);
+    font-size: var(--text-sm);
   }
 
   .text {

@@ -147,6 +147,18 @@ export const TASK_SPECS = {
       'the owner has to act on it. Markdown, short lines, no tables, about 25 lines at most.',
     inputShape: { text: CatchupText },
   },
+  needsYou: {
+    name: TASK_TOOL_NAMES.needsYou,
+    description:
+      'Rewrite the Needs you section at the top of your task’s panel: the owner’s queue for ' +
+      'this task. List every item that waits on the owner: decisions, hand tests, reviews, ' +
+      'approvals, things to look at. Each item gets a line of context, your recommendation, and ' +
+      'links (PR URLs, task keys, resource ids, file paths). Remove items once the owner has ' +
+      'handled them; send an empty text when nothing waits on them. Send the whole text; it ' +
+      'replaces the current one, which task_get shows. Markdown, short lines, no tables. The ' +
+      'owner reads it; they don’t edit it.',
+    inputShape: { text: CatchupText },
+  },
   ask: {
     name: TASK_TOOL_NAMES.ask,
     description:
@@ -223,8 +235,8 @@ export const TASK_SPECS = {
     description:
       'Hand your task to a fresh chat when your context runs low. The new chat starts from the ' +
       'task packet and your handoff, which is all it knows of this chat: write what was done, ' +
-      'where things stand and what to do next, without dropping what matters. The catch-up is ' +
-      'refreshed afterwards. End your turn after it.',
+      'where things stand and what to do next, without dropping what matters. The Needs you ' +
+      'section is refreshed afterwards. End your turn after it.',
     inputShape: {
       summary: z.string().min(1).max(NOTE_TEXT_MAX).describe('What was done, where things stand'),
       nextStep: z.string().min(1).max(NOTE_TEXT_MAX).describe('What to do first'),
@@ -681,6 +693,15 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
         }),
     }),
     defineHostTool({
+      ...TASK_SPECS.needsYou,
+      handler: ({ text }) =>
+        answering(async () => {
+          const taskId = await binding.ownTask();
+          const stored = await deps.tasks.writeCatchup(taskId, text, agentId);
+          return ok({ updated: true, length: stored.text.length, updatedAt: stored.updatedAt });
+        }),
+    }),
+    defineHostTool({
       ...TASK_SPECS.ask,
       handler: (input) =>
         answering(async () => {
@@ -792,7 +813,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       handler: ({ summary, nextStep, openQuestions }) =>
         answering(async () => {
           const taskId = await binding.ownTask();
-          // The journal line carries the handoff to the next chat and starts a catch-up refresh.
+          // The journal line carries the handoff to the next chat and starts a Needs you refresh.
           await deps.tasks.appendJournal(taskId, agentId, 'session_ended', {
             reason: 'handoff',
             summary,
@@ -1049,8 +1070,8 @@ interface ForwardedSpec {
 
 /**
  * Tools the host still runs for workers on earlier releases, which offer them, but no longer
- * offers: decisions go in the chat, status no longer waits on reports or asks, and the catch-up
- * is written by a refresh, not rewritten by agents while the owner reads it.
+ * offers: decisions go in the chat, status no longer waits on reports or asks, and `needs_you`
+ * replaces `catchup_update`.
  */
 export const RETIRED_TASK_TOOLS: ReadonlySet<string> = new Set([
   TASK_TOOL_NAMES.report,

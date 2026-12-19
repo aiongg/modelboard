@@ -234,6 +234,26 @@ describe('task tools', () => {
     expect(protocolCallOf('task_get')).toBeNull();
   });
 
+  it('stores the Needs you text from needs_you, shows it in task_get and clears it when empty', async () => {
+    const { json, call, taskWithSession, useCases } = await setup();
+    const { task, agent } = await taskWithSession('Ship it');
+    const text = 'Decide on the flag. I recommend on.\n- DS-31.6 https://example.test/pr/1';
+    const stored = (await json(agent.id, 'needs_you', { text })) as {
+      length: number;
+      updatedAt: string;
+    };
+    expect(stored.length).toBe(text.length);
+    expect(stored.updatedAt).toBeTruthy();
+    expect((await useCases.tasks.getCatchup(task.id))?.text).toBe(text);
+    const packet = await call(agent.id, 'task_get', {});
+    expect(packet.text).toContain('Needs you');
+    expect(packet.text).toContain('Decide on the flag');
+
+    await json(agent.id, 'needs_you', { text: '' });
+    expect((await useCases.tasks.getCatchup(task.id))?.text).toBe('');
+    expect((await call(agent.id, 'task_get', {})).text).not.toContain('Decide on the flag');
+  });
+
   it('refuses a task key it does not know, naming it; adopt inside a task points to the top', async () => {
     const { call, chat, useCases, project } = await setup();
     const agent = await chat();
@@ -309,7 +329,7 @@ describe('task tools', () => {
     expect(sent[0]?.agentId).toBe(agent.id);
     expect(sent[0]?.input.source).toBe('user');
     expect(sent[0]?.input.text).toContain('Brief of Parent');
-    expect(sent[0]?.input.text).toContain('the task’s catch-up');
+    expect(sent[0]?.input.text).toContain('the Needs you section');
 
     const batch = (n: number) =>
       Array.from({ length: n }, (_, i) => ({
