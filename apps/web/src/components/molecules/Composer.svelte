@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
   import CircleStop from '@lucide/svelte/icons/circle-stop';
   import Paperclip from '@lucide/svelte/icons/paperclip';
   import { MESSAGE_TEXT_MAX, type ItemId, type SlashCommand } from '@modelboard/shared';
@@ -347,18 +348,17 @@
     {@render toolbar?.()}
     <span class="end">
       {#if onSaveTodo}
-        <button
-          type="button"
-          class="save-todo"
-          title={enterSends ? 'Save as to-do (Ctrl+Shift+Enter)' : undefined}
+        <IconButton
+          icon={BookmarkPlus}
+          label="Save as to-do"
+          title={enterSends ? 'Save as to-do (Ctrl+Shift+Enter)' : 'Save as to-do'}
+          size="sm"
           disabled={draft.trim() === '' || uploading}
           onpointerdown={(event: PointerEvent) => {
             event.preventDefault();
           }}
           onclick={saveTodo}
-        >
-          Save as to-do
-        </button>
+        />
       {/if}
       {#if running}
         <IconButton icon={CircleStop} label="Stop" size="sm" onclick={onStop} />
@@ -464,32 +464,6 @@
     align-items: center;
     gap: var(--space-1);
     margin-left: auto;
-  }
-
-  .save-todo {
-    min-height: var(--control-size-sm);
-    padding: 0 var(--space-3);
-    border: 1px solid var(--color-border-strong);
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--color-ink);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .save-todo:hover:not(:disabled) {
-    background: var(--color-surface-hover);
-  }
-
-  .save-todo:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-
-  .bar.touch .save-todo {
-    min-height: 48px;
   }
 
   .end :global(.icon-button.primary) {
