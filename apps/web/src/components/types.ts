@@ -687,15 +687,9 @@ export interface RailNoteView {
   readonly who: string;
   /** "2h". */
   readonly when: string;
-  /** Shown in full rather than as a short preview. */
-  readonly full: boolean;
   readonly color: NoteColor;
-  /** Sits open at the top of the task's panel. */
+  /** Listed first among the task's resources. */
   readonly pinned: boolean;
-  /** Shows as a strip at the top of the task's chat. */
-  readonly onChat: boolean;
-  /** Top-level list items, else `###` headings; 0: neither. */
-  readonly items: number;
   /** Opens in the editor, e.g. a note just added. */
   readonly edit: boolean;
   /** Read-only: the brief, once the task's first session started from it. */
@@ -774,7 +768,7 @@ export interface ContextRailView {
   readonly chats: readonly RailChatRow[];
   /** Chats that handed off or were closed, latest first. */
   readonly closedChats: readonly RailChatRow[];
-  /** Every note and card of the task, titles only, but pinned notes, which show at the top. */
+  /** Every note and card of the task, titles only. */
   readonly items: readonly RailCardRow[];
   /** The task's cards and sessions have not been read yet. */
   readonly loading: boolean;

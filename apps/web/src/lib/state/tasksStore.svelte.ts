@@ -307,12 +307,8 @@ export class TasksStore {
     return itemId;
   }
 
-  /** The owner changed a note's colour or whether it shows on the chat. */
-  setNoteData(
-    taskId: TaskId,
-    cardId: ItemId,
-    data: Partial<Pick<NoteData, 'color' | 'onChat'>>,
-  ): void {
+  /** The owner changed a note's colour. */
+  setNoteData(taskId: TaskId, cardId: ItemId, data: Partial<Pick<NoteData, 'color'>>): void {
     this.#cardWrite(taskId, { kind: 'updateItem', itemId: cardId, patch: { data } }, 0);
   }
 

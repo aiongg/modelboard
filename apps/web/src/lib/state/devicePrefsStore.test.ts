@@ -13,32 +13,6 @@ const memory = (initial: [string, DevicePrefValue][] = []) => {
   return { map, storage };
 };
 
-describe('DevicePrefsStore note fold state', () => {
-  it('keeps a note shown in full across a reload', () => {
-    const { storage } = memory();
-    new DevicePrefsStore(storage).setNoteFull('a', true);
-    const again = new DevicePrefsStore(storage);
-    expect(again.noteFull).toEqual(['a']);
-    again.setNoteFull('a', false);
-    expect(new DevicePrefsStore(storage).noteFull).toEqual([]);
-  });
-
-  it('drops the oldest notes past the cap', () => {
-    const initial: [string, number][] = Array.from({ length: 305 }, (_, i) => [
-      `noteFolded:n${String(i)}`,
-      i + 1,
-    ]);
-    const { map, storage } = memory(initial);
-    const store = new DevicePrefsStore(storage);
-    expect(store.noteFolded).toHaveLength(300);
-    expect(store.noteFolded).not.toContain('n0');
-    expect(map.has('noteFolded:n0')).toBe(false);
-    store.setNoteFolded('new', true);
-    expect(store.noteFolded).toHaveLength(300);
-    expect(store.noteFolded).toContain('new');
-  });
-});
-
 describe('DevicePrefsStore side nav', () => {
   it('keeps the group, the opened rows and the recent chat projects across a reload', () => {
     const { storage } = memory();

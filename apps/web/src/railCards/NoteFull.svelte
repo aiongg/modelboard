@@ -9,11 +9,8 @@
     /** Null: the note is not loaded yet, or gone. */
     note: RailNoteView | null;
     loading: boolean;
-    onTextChange: (text: string) => void;
-    onTextCommit: () => void;
     onColor: (color: NoteColor) => void;
     onPin: (pinned: boolean) => void;
-    onChat: (shown: boolean) => void;
     onDelete?: (() => void) | undefined;
     onClose: () => void;
     /** Small screens: 48px tap targets. */
@@ -21,21 +18,11 @@
   }
 
   let { note, loading, onClose, compact = false, ...actions }: Props = $props();
-
-  /** Escape in the editor closes the editor, not the view. */
-  const editingText = (): boolean => {
-    const active = document.activeElement;
-    return (
-      active instanceof HTMLTextAreaElement ||
-      (active as HTMLElement | null)?.isContentEditable === true
-    );
-  };
 </script>
 
 <div
   class="full"
   {@attach escape(() => {
-    if (editingText()) return false;
     onClose();
     return true;
   }, true)}

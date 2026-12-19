@@ -2,7 +2,6 @@
   import {
     AgentId,
     isTaskUnread,
-    noteFirstLine,
     taskKey,
     taskPath as taskPathOf,
     type ItemId,
@@ -12,7 +11,6 @@
     type TaskId,
   } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
-  import NoteStrip from '../components/molecules/NoteStrip.svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import type { NavItemView, RailNoteView } from '../components/types.ts';
@@ -22,7 +20,7 @@
   import { formatAge, formatElapsed } from '../lib/core/usage.ts';
   import { toggleSide } from '../lib/core/shellLayout.ts';
   import { resolveBindings } from '../lib/core/shortcuts.ts';
-  import { chatNote, earlierVersions, noteItemCount } from '../lib/core/taskRail.ts';
+  import { earlierVersions } from '../lib/core/taskRail.ts';
   import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
   import { boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
@@ -105,7 +103,7 @@
   const mockupCard = $derived(largeCard?.kind === 'mockup' ? largeCard : null);
   const largeNote = $derived(largeCard?.kind === 'note' ? largeCard : null);
 
-  /** The large note as the sticky shows it; the brief stays read-only here. */
+  /** The large note as the panel shows it. */
   const largeNoteView = $derived.by((): RailNoteView | null => {
     if (!largeNote) return null;
     const author = largeNote.sourceSessionId ?? largeNote.data.source?.agentId ?? null;
@@ -119,29 +117,12 @@
           ? 'You'
           : (agents.get(author)?.title ?? tasks.agent(author)?.title ?? 'Agent'),
       when: formatAge(Date.now() - Date.parse(largeNote.updatedAt)),
-      full: true,
       color: largeNote.data.color,
       pinned: largeNote.pinned,
-      onChat: largeNote.data.onChat === true,
-      items: noteItemCount(splitNoteTitle(largeNote.data.text).body),
       edit: false,
       locked: brief,
     };
   });
-
-  /** The note shown as a strip on the chat, if any. */
-  const stripNote = $derived(chatNote(tasks.detail(taskId)?.cards ?? []));
-  /** A pinned note the rail scrolls to and highlights, after a tap on the strip. */
-  let focusNote = $state<ItemId | null>(null);
-
-  function openStripNote(note: NoteItem) {
-    if (note.pinned) {
-      focusNote = note.id;
-      railNav.overview();
-    } else {
-      railNav.open({ kind: 'card', cardId: note.id });
-    }
-  }
 
   function openLarge(card: MockupItem | NoteItem) {
     const path = taskPath(taskId);
@@ -399,20 +380,11 @@
     <NoteFull
       note={largeNoteView}
       loading={false}
-      onTextChange={(text: string) => {
-        tasks.editNote(home, note.id, text);
-      }}
-      onTextCommit={() => {
-        tasks.commitNote(note.id);
-      }}
       onColor={(color: NoteColor) => {
         tasks.setNoteData(home, note.id, { color });
       }}
       onPin={(pinned: boolean) => {
         tasks.pinCard(home, note.id, pinned);
-      }}
-      onChat={(shown: boolean) => {
-        tasks.setNoteData(home, note.id, { onChat: shown });
       }}
       onDelete={largeNoteView?.brief
         ? undefined
@@ -451,10 +423,6 @@
     shownChat={sessionId}
     onLarge={openLarge}
     largeOpen={mockup !== null}
-    {focusNote}
-    onFocused={() => {
-      focusNote = null;
-    }}
     onClosed={leave}
     onGoToMessage={goToMessage}
     {compact}
@@ -493,18 +461,6 @@
         Dismiss
       </button>
     </p>
-  {/if}
-  {#if task && stripNote}
-    {@const note = stripNote}
-    <NoteStrip
-      title={splitNoteTitle(note.data.text).title ?? noteFirstLine(note.data.text) ?? 'Note'}
-      color={note.data.color}
-      items={noteItemCount(splitNoteTitle(note.data.text).body)}
-      age={formatAge(Date.now() - Date.parse(note.updatedAt))}
-      onOpen={() => {
-        openStripNote(note);
-      }}
-    />
   {/if}
   <div class="content">
     {#if !task}

@@ -1,4 +1,4 @@
-// The sticky-note editor: CodeMirror with live Markdown preview. Loaded only through a dynamic
+// The note editor: CodeMirror with live Markdown preview. Loaded only through a dynamic
 // import (`noteEditorLoader.ts`), so the editor stays out of the main bundle.
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { markdownKeymap, markdownLanguage, pasteURLAsLink } from '@codemirror/lang-markdown';
@@ -9,12 +9,8 @@ import { NOTE_TEXT_MAX } from '@modelboard/shared';
 import { changedRange } from '../../lib/core/textChange.ts';
 import { livePreview } from './liveMarkdown.ts';
 
-/** Where the caret goes when the editor opens: an offset, kept at `clientY` on screen if given. */
-export type NoteCaret = { offset: number; clientY: number | null } | 'end';
-
 export interface NoteEditorOptions {
   text: string;
-  caret: NoteCaret;
   placeholder: string;
   onChange: (text: string) => void;
   onBlur: () => void;
@@ -156,12 +152,12 @@ const theme = EditorView.theme({
 });
 
 /**
- * A note editor in `parent`, focused with the caret placed. Create it inside the input event
+ * A note editor in `parent`, focused with the caret at the end. Create it inside the input event
  * that asks for it, or mobile browsers won't open the keyboard.
  */
 export const createNoteEditor = (parent: HTMLElement, options: NoteEditorOptions): NoteEditor => {
-  const { text, caret } = options;
-  const anchor = caret === 'end' ? text.length : Math.min(caret.offset, text.length);
+  const { text } = options;
+  const anchor = text.length;
   const view = new EditorView({
     parent,
     state: EditorState.create({
@@ -210,20 +206,7 @@ export const createNoteEditor = (parent: HTMLElement, options: NoteEditorOptions
     }),
   });
   view.focus();
-
-  // Keep the clicked line where it was on screen.
-  const top = view.scrollDOM.getBoundingClientRect().top;
-  const clientY = caret === 'end' ? null : caret.clientY;
-  view.dispatch({
-    effects:
-      clientY === null
-        ? EditorView.scrollIntoView(anchor, { y: 'nearest' })
-        : EditorView.scrollIntoView(anchor, {
-            y: 'start',
-            // In screen pixels, like the rects CodeMirror compares it with.
-            yMargin: Math.max(0, clientY - top - (view.defaultLineHeight * view.scaleY) / 2),
-          }),
-  });
+  view.dispatch({ effects: EditorView.scrollIntoView(anchor, { y: 'nearest' }) });
 
   // An on-screen keyboard opening shrinks the editor: keep the caret in view.
   let height = view.scrollDOM.clientHeight;

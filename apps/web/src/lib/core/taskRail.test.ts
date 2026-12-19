@@ -13,8 +13,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   cardsWithWrites,
-  chatNote,
-  noteItemCount,
   earlierVersions,
   railItems,
   splitSubTasks,
@@ -162,29 +160,5 @@ describe('splitSubTasks', () => {
     const split = splitSubTasks(subTaskRows(taskId, [finished, open]));
     expect(split.open.map((r) => r.task.id)).toEqual([open.id]);
     expect(split.done.map((r) => r.task.id)).toEqual([finished.id]);
-  });
-});
-
-describe('chatNote', () => {
-  const onChat = (text: string, minute: number): BoardItem => {
-    const card = note(text, 0);
-    return card.kind === 'note'
-      ? { ...card, data: { ...card.data, onChat: true }, updatedAt: at(minute) }
-      : card;
-  };
-
-  it('picks the latest changed note marked for the chat, and none when none is marked', () => {
-    const older = onChat('older', 5);
-    const newer = onChat('newer', 9);
-    expect(chatNote([note('plain', 20), newer, older])?.id).toBe(newer.id);
-    expect(chatNote([note('plain', 20), note('other', 30)])).toBeNull();
-  });
-});
-
-describe('noteItemCount', () => {
-  it('counts top-level list items, else ### headings', () => {
-    expect(noteItemCount('# T\n\n- a\n- b\n  - nested\n1. c')).toBe(3);
-    expect(noteItemCount('### One\ntext\n### Two')).toBe(2);
-    expect(noteItemCount('```\n- not an item\n```\nplain')).toBe(0);
   });
 });

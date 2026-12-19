@@ -138,34 +138,6 @@ export const railItems = (cards: readonly BoardItem[]): RailCardRow[] => {
     .map((card) => ({ card, version: earlierVersions(cards, card.id).length + 1 }));
 };
 
-/** The note shown as a strip on the task's chat: the latest changed one marked for it, or null. */
-export const chatNote = (cards: readonly BoardItem[]): NoteItem | null => {
-  const replaced = new Set(cards.flatMap((c) => (c.supersedesId ? [c.supersedesId] : [])));
-  let shown: NoteItem | null = null;
-  for (const card of cards) {
-    if (card.kind !== 'note' || card.data.onChat !== true || replaced.has(card.id)) continue;
-    if (shown === null || card.updatedAt > shown.updatedAt) shown = card;
-  }
-  return shown;
-};
-
-/**
- * How many items a note lists: its top-level list items, else its `###` headings; 0 when it has
- * neither. Fenced code is skipped.
- */
-export const noteItemCount = (text: string): number => {
-  let items = 0;
-  let headings = 0;
-  let fenced = false;
-  for (const line of text.split('\n')) {
-    if (/^(```|~~~)/.test(line)) fenced = !fenced;
-    if (fenced) continue;
-    if (/^(?:[-*+]|\d+[.)])[ \t]+\S/.test(line)) items += 1;
-    else if (/^###[ \t]+\S/.test(line)) headings += 1;
-  }
-  return items > 0 ? items : headings;
-};
-
 /** A sub-task row: the task and how deep it sits under the shown one (0: a direct child). */
 export interface SubTaskRow {
   readonly task: Task;

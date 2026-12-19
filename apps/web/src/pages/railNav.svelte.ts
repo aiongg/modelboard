@@ -9,8 +9,6 @@ export interface RailNavigation {
   readonly current: RailTarget | null;
   readonly open: (target: RailTarget) => void;
   readonly back: () => void;
-  /** Shows the overview, opening the rail if it is closed. */
-  readonly overview: () => void;
 }
 
 /**
@@ -41,11 +39,6 @@ export class RailNav implements RailNavigation {
   /** Back to the overview. */
   readonly home = (): void => {
     this.stack = [];
-  };
-
-  readonly overview = (): void => {
-    this.stack = [];
-    this.#reveal();
   };
 }
 
@@ -82,12 +75,6 @@ export class RouteRailNav implements RailNavigation {
     this.#router.navigate(`${path}?${railSearch(target)}`);
   };
 
-  readonly overview = (): void => {
-    const rail = railOfSearch(this.#router.search);
-    if (rail !== null && rail.target === null) return;
-    this.#router.navigate(`${this.#path()}?${railSearch(null)}`);
-  };
-
   readonly back = (): void => {
     const path = this.#path();
     goBack(this.#router, this.current === null ? path : `${path}?${railSearch(null)}`);
@@ -112,5 +99,4 @@ export const withMockups = (
     else nav.open(target);
   },
   back: nav.back,
-  overview: nav.overview,
 });
