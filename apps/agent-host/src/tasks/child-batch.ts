@@ -60,7 +60,7 @@ export const addChildEvent = (
   const merged = { ...event, sourceIds: [...new Set([...replaced, ...event.sourceIds])] };
   const due = batch ? Math.min(batch.dueAt, dueAt) : dueAt;
   next.set(target, { dueAt: due, events: [...old.filter((e) => !same(e)), merged] });
-  return { state: next, due: batch && due === batch.dueAt ? null : due };
+  return { state: next, due: due === batch?.dueAt ? null : due };
 };
 
 /** Moves `target`'s waiting batch, if any, to be due by `dueAt`; returns the new due time. */
