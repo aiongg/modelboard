@@ -351,7 +351,8 @@ export const liveSessionOf = <
 };
 
 export interface TaskStatusInput {
-  task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'>;
+  task: Pick<Task, 'lifecycle' | 'review' | 'stall' | 'lastTurn'> &
+    Partial<Pick<Task, 'startWhenReady'>>;
   /** The task's sessions, in any order. */
   sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
     Partial<Pick<Agent, 'closedAt' | 'backgroundJobs'>>)[];
@@ -364,7 +365,7 @@ export interface TaskStatusInput {
 /**
  * The task's status; the first rule that matches wins: closed, a session waiting on a tool
  * permission, Review, Stalled (nothing runs or waits for a slot, or a
- * running session went quiet), Working (a turn runs, or an idle session's background jobs do), Queued, Waiting (an open dependency, or the last report
+ * running session went quiet), Working (a turn runs, or an idle session's background jobs do), Queued (also a task due to start by itself that the start budget holds), Waiting (an open dependency, or the last report
  * waits on open sub-tasks), Reported, To do (no session has started a turn).
  */
 export const deriveTaskStatus = ({
@@ -391,6 +392,8 @@ export const deriveTaskStatus = ({
   if (openDependencies > 0 || (task.lastTurn?.waitsOnChildren === true && openChildren > 0)) {
     return 'waiting';
   }
+  // A task that starts by itself and has none yet has no open dependency: the start budget holds it.
+  if (task.startWhenReady && sessions.length === 0) return 'queued';
   if (task.lastTurn || sessions.some((s) => s.turnStartedAt !== null)) return 'reported';
   return 'todo';
 };

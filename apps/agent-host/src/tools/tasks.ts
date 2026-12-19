@@ -58,9 +58,10 @@ const CardInput = z.object({
 
 const START = ['now', 'when_ready', 'no'] as const;
 
-/** What an agent can do about a task the start budget kept a to-do; the owner's starts skip it. */
-const START_LATER =
-  'Start it once the hour allows, or tell the owner in your reply, who can start it from the app.';
+/** The tool note for a start the budget refused: the task is queued and the host starts it. */
+const queuedNote = (err: SessionLimitError): string =>
+  `Queued: ${err.message}; it starts by itself in about ${String(err.retryInMinutes)} min. ` +
+  'No retry needed; `start: no` takes it out of the queue.';
 
 /** A misplaced key is an error, not dropped: `adopt` inside a task once left a chat taskless. */
 const unknownTaskKey = (issue: z.core.$ZodRawIssue): string | undefined => {
@@ -530,12 +531,23 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           entry.session = session.id;
         } catch (err) {
           if (!(err instanceof SessionLimitError)) throw err;
-          entry.note = `Not started, a to-do: ${err.message}. ${START_LATER}`;
+          await queueStart(task.id);
+          entry.note = queuedNote(err);
         }
       }
       created.push(entry);
     }
     return ok({ created });
+  };
+
+  /** Queues a task whose start the budget refused: the host starts it once the hour allows. */
+  const queueStart = async (taskId: TaskId): Promise<void> => {
+    await deps.tasks.changeBrief(
+      taskId,
+      { changeId: newTaskEventId(), startWhenReady: true },
+      agentId,
+      { hops: turnHops },
+    );
   };
 
   const sendToSession = (
@@ -593,7 +605,11 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
         });
       } catch (err) {
         if (err instanceof SessionLimitError) {
-          return failed(`Task ${key} not started, a to-do: ${err.message}. ${START_LATER}`);
+          await queueStart(taskId);
+          return failed(
+            `${queuedNote(err)} Your message was not sent: it starts from its brief, so send ` +
+              'it again once it has started.',
+          );
         }
         // A concurrent start won: message its session instead.
         if (!(err instanceof ConflictError)) throw err;
@@ -891,11 +907,12 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             return ok({ changed, session: session.id, ...firstSession });
           } catch (err) {
             if (err instanceof SessionLimitError) {
+              await queueStart(taskId);
               return ok({
-                changed,
+                changed: true,
                 session: null,
                 ...firstSession,
-                note: `Not started, a to-do: ${err.message}. ${START_LATER}`,
+                note: queuedNote(err),
               });
             }
             // A concurrent start won; that session starts from the new brief.

@@ -132,6 +132,7 @@ export class TaskRouter {
   start(): void {
     this.#timer = setInterval(() => {
       void this.sweepIdle();
+      void this.sweepQueued();
     }, IDLE_SWEEP_MS);
     this.#timer.unref();
   }
@@ -199,6 +200,40 @@ export class TaskRouter {
       }
     } catch (err) {
       logger.error({ err }, 'looking for idle sub-task sessions failed');
+    }
+  }
+
+  /**
+   * Starts the tasks the start budget queued (`startWhenReady`, no session, no open dependency),
+   * oldest request first, each as its creator so the creator's tree budget applies. A start the
+   * budget refuses stays queued. Failures are logged.
+   */
+  async sweepQueued(): Promise<void> {
+    if (this.#closed) return;
+    const { repos, logger } = this.#d;
+    try {
+      const queued = (await repos.tasks.listOpen())
+        .filter((t) => t.startWhenReady)
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
+      for (const task of queued) {
+        if ((await repos.agents.listByTasks([task.id])).length > 0) continue;
+        const deps = await repos.taskDependencies.listByTasks([task.id]);
+        const targets = await repos.tasks.findByIds(deps.map((d) => d.dependsOnId));
+        if (targets.some((t) => t.lifecycle !== 'done')) continue;
+        // An agent queued it, so an agent's start counts: the creator's, else the session of the
+        // task above, never the owner's (which has no budget).
+        const above = task.requesterId ?? task.parentId;
+        const actor = isSession(task.createdBy)
+          ? task.createdBy
+          : ((above === null ? undefined : await this.#live(above))?.id ?? 'system');
+        try {
+          await this.#d.startTaskSession(task.id, {}, actor, await this.#accountOf(actor));
+        } catch (err) {
+          if (!(err instanceof ConflictError || err instanceof SessionLimitError)) throw err;
+        }
+      }
+    } catch (err) {
+      logger.error({ err }, 'starting queued tasks failed');
     }
   }
 

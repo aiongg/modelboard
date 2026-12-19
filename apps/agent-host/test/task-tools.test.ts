@@ -13,6 +13,7 @@ import {
   NodeFileSystem,
   runMigrations,
   systemClock,
+  type Clock,
   ConflictError,
   STARTS_PER_TREE_PER_HOUR,
 } from '@modelboard/core';
@@ -25,7 +26,14 @@ import {
   protocolCallOf,
   toTimestamp,
 } from '@modelboard/shared';
-import type { AgentId, AskId, EntryId, InternalMessageInput, TaskId } from '@modelboard/shared';
+import type {
+  AgentId,
+  AskId,
+  EntryId,
+  InternalMessageInput,
+  TaskId,
+  Timestamp,
+} from '@modelboard/shared';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,7 +60,7 @@ afterEach(async () => {
 });
 
 /** A host with real use cases over an in-memory database and a fake runtime: messages are recorded. */
-const setup = async () => {
+const setup = async (clock: Clock = systemClock) => {
   const root = mkdtempSync(join(tmpdir(), 'mb-tasks-'));
   roots.push(root);
   mkdirSync(join(root, 'a'));
@@ -61,7 +69,7 @@ const setup = async () => {
   const deps = {
     repos: createRepositories(db),
     tx: new KyselyTransactionRunner({ db, dialect: 'sqlite' }),
-    clock: systemClock,
+    clock,
     events: bus,
     boardEvents: bus,
     ...localIoDeps(createRepositories(db), {
@@ -100,7 +108,7 @@ const setup = async () => {
     repos: deps.repos,
     tasks: useCases.tasks,
     taskSessions: useCases.taskSessions,
-    clock: systemClock,
+    clock,
     sendMessage,
     stop: (agentId: AgentId) => {
       stopped.push(agentId);
@@ -348,8 +356,73 @@ describe('task tools', () => {
     for (const c of created) {
       expect(c.session).toBeNull();
       expect(c.note).toContain(`${String(STARTS_PER_TREE_PER_HOUR)} tasks of this tree`);
-      expect(c.note).toContain('the owner');
+      expect(c.note).toContain('Queued');
     }
+  });
+
+  it('queues a start the budget refuses and starts it in request order as the hour allows', async () => {
+    let now = Date.UTC(2026, 0, 1);
+    const { json, taskWithSession, toolDeps, useCases, repos } = await setup({
+      now: () => new Date(now).toISOString() as Timestamp,
+    });
+    const router = new TaskRouter({
+      repos,
+      tasks: useCases.tasks,
+      taskSessions: useCases.taskSessions,
+      sendMessage: toolDeps.sendMessage,
+      startTaskSession: (taskId, options, actor) =>
+        startTaskSession(toolDeps, taskId, options, actor),
+      logger: { warn: () => undefined, error: () => undefined },
+    });
+    const { agent } = await taskWithSession('Lead');
+    const batch = (label: string, n: number) => ({
+      tasks: Array.from({ length: n }, (_, i) => ({
+        title: `${label} ${String(i)}`,
+        brief: 'b',
+        start: 'now',
+      })),
+    });
+    const create = async (label: string, n: number) => {
+      now += 1000;
+      return (
+        (await json(agent.id, 'task_create', batch(label, n))) as {
+          created: { taskId: TaskId; session: AgentId | null; note?: string }[];
+        }
+      ).created;
+    };
+    // Half the budget at minute 0, the rest at minute 30.
+    const half = STARTS_PER_TREE_PER_HOUR / 2;
+    for (let i = 0; i < half; i += 10) await create('Early', 10);
+    now += 30 * 60_000;
+    for (let i = 0; i < half; i += 10) await create('Late', 10);
+    // Over budget: queued, with the wait named.
+    const refused = [
+      ...(await create('Q1', 12)),
+      ...(await create('Q2', 12)),
+      ...(await create('Q3', 12)),
+    ];
+    for (const c of refused) {
+      expect(c.session).toBeNull();
+      expect(c.note).toMatch(/^Queued: .* starts by itself in about \d+ min/);
+    }
+    const startedIds = async () =>
+      new Set((await repos.agents.listByTasks(refused.map((c) => c.taskId))).map((a) => a.taskId));
+    await router.sweepQueued();
+    expect((await startedIds()).size).toBe(0);
+    // `start: no` takes the last one out of the queue.
+    const last = refused[refused.length - 1]?.taskId;
+    if (!last) throw new Error('nothing queued');
+    await json(agent.id, 'task_update', { taskId: last, start: 'no' });
+    // 31 minutes on, the early half has left the window: its slots go to the queue, oldest first.
+    now += 31 * 60_000;
+    await router.sweepQueued();
+    const started = await startedIds();
+    // The 30 freed slots go to the 30 oldest requests; the rest wait, the dequeued one out.
+    expect(refused.slice(0, half).every((c) => started.has(c.taskId))).toBe(true);
+    expect(started.size).toBe(half);
+    expect(started.has(last)).toBe(false);
+    await router.sweepQueued();
+    expect((await startedIds()).size).toBe(half);
   });
 
   it('open_agents from a session on a task makes sub-tasks; from a chat, windows', async () => {
@@ -707,7 +780,7 @@ describe('task tools', () => {
     const refused = await call(agent.id, 'task_message', { taskId: todo.taskId, text: 'Go' });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain(String(STARTS_PER_TREE_PER_HOUR));
-    expect(refused.text).toContain('start it from the app');
+    expect(refused.text).toContain('Queued');
     expect(await useCases.taskSessions.sessionsOf(todo.taskId)).toHaveLength(0);
 
     // A chat's top-level tasks share one budget.
