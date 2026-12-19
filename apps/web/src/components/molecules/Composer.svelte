@@ -8,6 +8,14 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { chipPictures } from '../../lib/core/lightbox.ts';
   import {
+    insertQuote,
+    parseDraft,
+    removeQuote,
+    serializeDraft,
+    type DraftCaret,
+    type Quote,
+  } from '../../lib/core/quotes.ts';
+  import {
     completeCommand,
     isCommand,
     matchCommands,
@@ -18,13 +26,17 @@
   import type { ItemChipView } from '../types.ts';
   import AttachmentChip from './AttachmentChip.svelte';
   import CommandList from './CommandList.svelte';
+  import QuoteBlock from './QuoteBlock.svelte';
 
   interface Props {
     /** A turn is running: offers Stop; new messages run after it. */
     running: boolean;
     /** Compact layout, as on phones: Enter adds a line, a button sends, controls are touch-sized. */
     compact: boolean;
-    /** The unsent text; the owner keeps it, so it survives reloads. */
+    /**
+     * The unsent text; the owner keeps it, so it survives reloads. Quotes are Markdown blocks in
+     * it (`lib/core/quotes.ts`), shown as quote blocks between text parts.
+     */
     draft: string;
     /** Board items that go with the message; part of the draft. */
     attachments: readonly ItemChipView[];
@@ -77,7 +89,13 @@
   const coarse = new MediaQuery('(pointer: coarse)', false);
   const enterSends = $derived(!compact && !coarse.current);
 
-  let field = $state<HTMLTextAreaElement>();
+  /** One text field per part of the draft: the text before, between and after its quotes. */
+  const parsed = $derived(parseDraft(draft));
+  const solo = $derived(parsed.quotes.length === 0);
+  const fields = $state<(HTMLTextAreaElement | null | undefined)[]>([]);
+  /** The first part's field: the whole draft while it has no quotes, where commands complete. */
+  const field = $derived(fields[0] ?? undefined);
+  let parts = $state<HTMLElement>();
   let picker = $state<HTMLInputElement>();
   let dropping = $state(false);
 
@@ -101,7 +119,7 @@
   let choice = $state<{ query: string; index: number } | null>(null);
 
   const listId = $props.id();
-  const query = $derived(focused && !dismissed ? slashQuery(draft, caret) : null);
+  const query = $derived(focused && !dismissed && solo ? slashQuery(draft, caret) : null);
   const matches = $derived(query === null ? [] : matchCommands(commands, query));
   const listed = $derived(matches.length > 0);
   const completing = $derived(query !== null);
@@ -151,44 +169,161 @@
     return true;
   }
 
-  /** Grows with the text; CSS caps it at about eight lines, then it scrolls. */
+  /**
+   * Fields grow with their text. Alone, CSS caps the field at about eight lines, then it
+   * scrolls; between quotes, the parts' box scrolls instead.
+   */
   function fit() {
-    if (!field) return;
-    field.style.height = 'auto';
-    field.style.height = `${field.scrollHeight}px`;
+    for (const each of fields.slice(0, parsed.texts.length)) {
+      if (!each) continue;
+      each.style.height = 'auto';
+      each.style.height = `${String(each.scrollHeight)}px`;
+    }
   }
 
   $effect(() => {
     // The draft also changes from outside: sending, or the same chat typed in elsewhere.
-    if (field && field.value !== draft) {
-      field.value = draft;
-      untrack(readCaret);
-    }
+    const texts = parsed.texts;
+    texts.forEach((text, index) => {
+      const each = fields[index];
+      if (each && each.value !== text) each.value = text;
+    });
+    untrack(readCaret);
     fit();
   });
 
-  // Lines rewrap when the field's width changes: a resized window or a new UI scale.
-  // A focused field that loses height (the keyboard opening on a short screen) keeps its bottom
-  // line in view, which is where the caret is while typing.
+  // Lines rewrap when the width changes: a resized window or a new UI scale. A focused field
+  // that loses height (the keyboard opening on a short screen) keeps its bottom line in view,
+  // which is where the caret is while typing.
   $effect(() => {
-    if (!field) return;
-    let width = field.clientWidth;
-    let height = field.clientHeight;
+    const scroller = solo ? field : parts;
+    if (!scroller) return;
+    let width = scroller.clientWidth;
+    let height = scroller.clientHeight;
     const observer = new ResizeObserver(() => {
-      if (!field) return;
-      if (field.clientHeight < height && document.activeElement === field) {
-        field.scrollTop += height - field.clientHeight;
+      if (scroller.clientHeight < height && scroller.contains(document.activeElement)) {
+        scroller.scrollTop += height - scroller.clientHeight;
       }
-      height = field.clientHeight;
-      if (field.clientWidth === width) return;
-      width = field.clientWidth;
+      height = scroller.clientHeight;
+      if (scroller.clientWidth === width) return;
+      width = scroller.clientWidth;
       fit();
     });
-    observer.observe(field);
+    observer.observe(scroller);
     return () => {
       observer.disconnect();
     };
   });
+
+  /** The part whose field has the focus; -1 when none has. */
+  const focusedPart = (): number =>
+    fields.slice(0, parsed.texts.length).findIndex((each) => each === document.activeElement);
+
+  /**
+   * The caret as the user last left it in a field; it stays when the focus leaves, since
+   * selecting text to quote takes the focus away. A field's own reading turns to 0 while the
+   * page's selection is elsewhere.
+   */
+  let typedAt: DraftCaret | null = null;
+
+  function track(index: number) {
+    const target = fields[index];
+    if (target) typedAt = { part: index, offset: target.selectionEnd };
+  }
+
+  function edit(index: number, value: string) {
+    const texts = [...parsed.texts];
+    texts[index] = value;
+    onDraft(serializeDraft({ texts, quotes: parsed.quotes }));
+  }
+
+  /** Puts the caret in a part once the fields show the new draft; `focus` false only moves it. */
+  async function placeCaret(at: DraftCaret, focus = true) {
+    await tick();
+    const target = fields[at.part];
+    if (!target) return;
+    const text = parsed.texts[at.part] ?? '';
+    if (target.value !== text) target.value = text;
+    fit();
+    if (!focus) return;
+    target.focus({ preventScroll: true });
+    target.setSelectionRange(at.offset, at.offset);
+    typedAt = at;
+    target.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * Puts a quote where the caret was last left in the composer, or after everything, and the
+   * caret on a new line under it. False: the message has no room for it.
+   */
+  export function addQuote(quote: Quote): boolean {
+    const left = typedAt;
+    const at =
+      left !== null &&
+      left.part < parsed.texts.length &&
+      left.offset <= (parsed.texts[left.part] ?? '').length
+        ? left
+        : null;
+    // The message must stay within the limit; a quote that would pass it is cut short.
+    let text = quote.text;
+    let next = insertQuote(parsed, at, { ...quote, text });
+    for (;;) {
+      const excess = serializeDraft(next.draft).length - MESSAGE_TEXT_MAX;
+      if (excess <= 0) break;
+      text = text.slice(0, Math.max(0, text.length - excess)).trimEnd();
+      if (text === '') return false;
+      next = insertQuote(parsed, at, { ...quote, text });
+    }
+    onDraft(serializeDraft(next.draft));
+    void placeCaret(next.caret);
+    return true;
+  }
+
+  function dropQuote(index: number, focus = true) {
+    const next = removeQuote(parsed, index);
+    onDraft(serializeDraft(next.draft));
+    void placeCaret(next.caret, focus);
+  }
+
+  /** True: the key moved between parts or took out a quote. */
+  function partKey(event: KeyboardEvent, index: number): boolean {
+    const target = fields[index];
+    if (solo || !target || event.isComposing || event.shiftKey) return false;
+    // Holding Backspace clears a reply, not the quotes and text above it.
+    if (event.repeat && (event.key === 'Backspace' || event.key === 'Delete')) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    if (target.selectionStart !== target.selectionEnd) return false;
+    const at = target.selectionStart;
+    const first = !target.value.slice(0, at).includes('\n');
+    const last = !target.value.slice(at).includes('\n');
+    const before = index > 0;
+    const after = index < parsed.quotes.length;
+    const toEnd = () =>
+      placeCaret({ part: index - 1, offset: (parsed.texts[index - 1] ?? '').length });
+    switch (event.key) {
+      case 'Backspace':
+        if (!before || at !== 0) return false;
+        dropQuote(index - 1);
+        return true;
+      case 'Delete':
+        if (!after || at !== target.value.length) return false;
+        dropQuote(index);
+        return true;
+      case 'ArrowUp':
+      case 'ArrowLeft':
+        if (!before || (event.key === 'ArrowUp' ? !first : at !== 0)) return false;
+        void toEnd();
+        return true;
+      case 'ArrowDown':
+      case 'ArrowRight':
+        if (!after || (event.key === 'ArrowDown' ? !last : at !== target.value.length))
+          return false;
+        void placeCaret({ part: index + 1, offset: 0 });
+        return true;
+      default:
+        return false;
+    }
+  }
 
   function send() {
     const text = draft.trim();
@@ -206,7 +341,7 @@
     void tick().then(fit);
   }
 
-  function onKeydown(event: KeyboardEvent) {
+  function onKeydown(event: KeyboardEvent, index: number) {
     if (
       onSaveTodo &&
       event.key === 'Enter' &&
@@ -218,7 +353,7 @@
       saveTodo();
       return;
     }
-    if (listKey(event)) {
+    if (listKey(event) || partKey(event, index)) {
       event.preventDefault();
       return;
     }
@@ -278,39 +413,87 @@
         {/each}
       </ul>
     {/if}
-    <textarea
-      bind:this={field}
-      class="field"
-      data-primary-field
-      rows="1"
-      maxlength={MESSAGE_TEXT_MAX}
-      placeholder={placeholder ?? (running ? 'Queue a message' : 'Message the agent')}
-      aria-label="Message"
-      enterkeyhint={enterSends ? 'send' : 'enter'}
-      aria-autocomplete="list"
-      aria-controls={listed ? listId : undefined}
-      aria-activedescendant={listed ? `${listId}-${selected}` : undefined}
-      onkeydown={onKeydown}
-      onpaste={(event) => {
-        // A screenshot pastes as a file alone; rich text may carry an image beside its text.
-        const data = event.clipboardData;
-        if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
-        if (!onAttachFiles) return;
-        event.preventDefault();
-        attach(data.files);
-      }}
-      onfocus={() => {
-        focused = true;
-        readCaret();
-      }}
-      onblur={() => {
-        focused = false;
-      }}
-      oninput={(event) => {
-        dismissed = false;
-        readCaret();
-        onDraft(event.currentTarget.value);
-      }}></textarea>
+    <div class="parts" class:solo bind:this={parts}>
+      {#each parsed.texts as text, index (index)}
+        {@const quote = parsed.quotes[index]}
+        {@const first = index === 0}
+        <textarea
+          bind:this={fields[index]}
+          class="field"
+          class:gap={!solo && text === '' && quote !== undefined}
+          data-primary-field={index === parsed.texts.length - 1 ? '' : undefined}
+          rows="1"
+          maxlength={Math.max(text.length, MESSAGE_TEXT_MAX - draft.length + text.length)}
+          placeholder={solo
+            ? (placeholder ?? (running ? 'Queue a message' : 'Message the agent'))
+            : undefined}
+          aria-label="Message"
+          enterkeyhint={enterSends ? 'send' : 'enter'}
+          aria-autocomplete={first ? 'list' : undefined}
+          aria-controls={first && listed ? listId : undefined}
+          aria-activedescendant={first && listed ? `${listId}-${String(selected)}` : undefined}
+          onkeydown={(event) => {
+            onKeydown(event, index);
+          }}
+          onbeforeinput={(event) => {
+            // Android keyboards send Backspace as an input event, not as a key.
+            const target = event.currentTarget;
+            if (
+              event.inputType !== 'deleteContentBackward' ||
+              index === 0 ||
+              target.selectionStart !== 0 ||
+              target.selectionEnd !== 0
+            ) {
+              return;
+            }
+            event.preventDefault();
+            dropQuote(index - 1);
+          }}
+          onpaste={(event) => {
+            // A screenshot pastes as a file alone; rich text may carry an image beside its text.
+            const data = event.clipboardData;
+            if (!data || data.files.length === 0 || data.types.includes('text/plain')) return;
+            if (!onAttachFiles) return;
+            event.preventDefault();
+            attach(data.files);
+          }}
+          onfocus={() => {
+            focused = true;
+            readCaret();
+            // The caret lands after the focus event.
+            setTimeout(() => {
+              track(index);
+            });
+          }}
+          onkeyup={() => {
+            track(index);
+          }}
+          onpointerup={() => {
+            track(index);
+          }}
+          onselect={() => {
+            track(index);
+          }}
+          onblur={() => {
+            focused = false;
+          }}
+          oninput={(event) => {
+            dismissed = false;
+            readCaret();
+            track(index);
+            edit(index, event.currentTarget.value);
+          }}></textarea>
+        {#if quote}
+          <QuoteBlock
+            source={quote.source}
+            text={quote.text}
+            onRemove={() => {
+              dropQuote(index, focusedPart() !== -1);
+            }}
+          />
+        {/if}
+      {/each}
+    </div>
     <Popover
       open={listed}
       onClose={() => {
@@ -420,6 +603,34 @@
   .attachments li {
     min-width: 0;
     max-width: 100%;
+  }
+
+  .parts {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* With quotes, the parts scroll together and each field is as tall as its text. */
+  .parts:not(.solo) {
+    max-height: 50dvh;
+    padding: var(--space-1) var(--space-1) 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .parts:not(.solo) .field {
+    min-height: calc(1lh + var(--space-2));
+    max-height: none;
+    padding: var(--space-1);
+    overflow: hidden;
+  }
+
+  /* An empty part above a quote is a thin gap until it has the focus. */
+  .parts:not(.solo) .field.gap:not(:focus) {
+    height: var(--space-2) !important;
+    min-height: 0;
+    padding-block: 0;
   }
 
   .field {

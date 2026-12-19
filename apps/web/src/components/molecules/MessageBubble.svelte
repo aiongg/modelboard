@@ -3,9 +3,12 @@
   import ForkIcon from '../atoms/ForkIcon.svelte';
   import { chipPictures } from '../../lib/core/lightbox.ts';
   import type { Delivery } from '../../lib/core/transcript.ts';
+  import { quoteSourceAttr } from '../../lib/actions/quoteSelection.ts';
+  import { parseDraft, type QuoteSource } from '../../lib/core/quotes.ts';
   import type { ItemChipView } from '../types.ts';
   import IconButton from '../atoms/IconButton.svelte';
   import AttachmentChip from './AttachmentChip.svelte';
+  import QuoteBlock from './QuoteBlock.svelte';
 
   interface Props {
     text: string;
@@ -26,6 +29,8 @@
     onRewind?: (() => void) | undefined;
     /** Marked for a moment, e.g. after a link scrolled to it. */
     highlighted?: boolean;
+    /** What a quote of this message names; null: not quotable. */
+    quoteSource?: QuoteSource | null;
   }
 
   let {
@@ -40,7 +45,12 @@
     onFork,
     onRewind,
     highlighted = false,
+    quoteSource = null,
   }: Props = $props();
+
+  /** Quotes show as blocks with their sources; the text around them as typed. */
+  const parts = $derived(parseDraft(text));
+  const trimLines = (part: string) => part.replace(/^\n+|\n+$/g, '');
 
   const pictures = $derived(chipPictures(attachments));
   const hasActions = $derived(onFork !== undefined || onRewind !== undefined);
@@ -97,7 +107,20 @@
   {#if text !== '' || hasActions}
     <div class="row">
       {#if text !== ''}
-        <div class="bubble" class:pending={delivery === 'sending'}>{text}</div>
+        <div
+          class="bubble"
+          class:pending={delivery === 'sending'}
+          class:quoted={parts.quotes.length > 0}
+          data-quote-source={quoteSource ? quoteSourceAttr(quoteSource) : undefined}
+        >
+          {#if parts.quotes.length === 0}{text}{:else}
+            {#each parts.texts as part, index (index)}
+              {@const quote = parts.quotes[index]}
+              {#if trimLines(part) !== ''}<p class="part">{trimLines(part)}</p>{/if}
+              {#if quote}<QuoteBlock source={quote.source} text={quote.text} />{/if}
+            {/each}
+          {/if}
+        </div>
       {/if}
       {#if hasActions}
         <span class="actions">
@@ -166,6 +189,17 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
     transition: box-shadow var(--duration-medium) var(--ease-out);
+  }
+
+  .bubble.quoted {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    --quote-bg: var(--color-surface);
+  }
+
+  .part {
+    margin: 0;
   }
 
   .row {

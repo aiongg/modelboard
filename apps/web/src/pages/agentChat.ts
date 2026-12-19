@@ -41,6 +41,17 @@ export const senderTitle =
     return key ? `${taskKey(key, task)} ${task.title}` : task.title;
   };
 
+/** How quotes name an agent: its task's key, else its title. */
+export const quoteName =
+  (agents: AgentsStore, tasks: TasksStore, projects: ProjectsStore) =>
+  (id: AgentId): string => {
+    const taskId = tasks.agent(id)?.taskId ?? agents.get(id)?.taskId ?? null;
+    const task = taskId === null ? undefined : tasks.task(taskId);
+    const key = task ? projects.taskKeyOf(task.projectId) : null;
+    if (task && key) return taskKey(key, task);
+    return agents.get(id)?.title ?? 'Agent';
+  };
+
 const NO_ENTRIES: readonly AgentEntry[] = [];
 const NO_MESSAGES: readonly OutgoingMessage[] = [];
 const NO_ATTACHMENTS: readonly MessageAttachment[] = [];
@@ -97,6 +108,7 @@ export const agentChatData = (
   /** The agent as the owner's pending writes leave it. */
   shown: (agent: Agent) => Agent = (agent) => agent,
   drafts?: Pick<TextDrafts, 'get'>,
+  nameInQuotes: (other: AgentId) => string = (other) => agents.get(other)?.title ?? 'Agent',
 ): AgentChatData => {
   const placeholder = placeholderAgent(id, projectId, settings.of(machine()));
   return {
@@ -163,6 +175,9 @@ export const agentChatData = (
       };
     },
     agentTitle,
+    get quoteName() {
+      return nameInQuotes(id);
+    },
     get coldLimits() {
       return settings.settings;
     },

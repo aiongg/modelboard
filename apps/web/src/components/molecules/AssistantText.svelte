@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { quoteSourceAttr } from '../../lib/actions/quoteSelection.ts';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
+  import type { QuoteSource } from '../../lib/core/quotes.ts';
   import Markdown from '../atoms/Markdown.svelte';
 
   interface Props {
@@ -8,12 +10,18 @@
     streaming?: boolean;
     linkFile?: ((text: string) => FileRef | null) | undefined;
     onOpenFile?: ((ref: FileRef) => void) | undefined;
+    /** What a quote of this text names; null: not quotable. */
+    quoteSource?: QuoteSource | null;
   }
 
-  let { text, streaming = false, linkFile, onOpenFile }: Props = $props();
+  let { text, streaming = false, linkFile, onOpenFile, quoteSource = null }: Props = $props();
 </script>
 
-<div class="assistant" class:streaming>
+<div
+  class="assistant"
+  class:streaming
+  data-quote-source={quoteSource ? quoteSourceAttr(quoteSource) : undefined}
+>
   <Markdown source={text} {linkFile} {onOpenFile} />
 </div>
 
