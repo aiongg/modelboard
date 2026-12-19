@@ -862,7 +862,9 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             });
           }
           const firstSession =
-            config === undefined ? {} : { ...config, applies: 'Its first session starts with them.' };
+            config === undefined
+              ? {}
+              : { ...config, applies: 'Its first session starts with them.' };
           const ready =
             start === 'now' || (start === 'when_ready' && !(await hasOpenDependency(taskId)));
           if (!ready) {
