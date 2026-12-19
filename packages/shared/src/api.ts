@@ -263,6 +263,26 @@ export const MachineMovePreview = z.object({
 });
 export type MachineMovePreview = z.infer<typeof MachineMovePreview>;
 
+/**
+ * An update a machine started to a release it does not run yet, from its `update.json`. It
+ * either still runs (an update builds within about ten minutes) or failed and left the machine
+ * on its release; the machine tries again from `nextAttemptAt`, while its link is up.
+ */
+export const MachineUpdateAttempt = z.object({
+  release: z.string(),
+  attempts: z.number().int().min(1),
+  lastAttemptAt: Timestamp,
+  nextAttemptAt: Timestamp,
+});
+export type MachineUpdateAttempt = z.infer<typeof MachineUpdateAttempt>;
+
+/**
+ * How a machine's release compares with the hub's: `behind` and `ahead` by their commit times,
+ * `different` when a time is missing on the side that would show which is later.
+ */
+export const ReleaseVsHub = z.enum(['same', 'behind', 'ahead', 'different']);
+export type ReleaseVsHub = z.infer<typeof ReleaseVsHub>;
+
 export const MachineSummary = z.object({
   id: MachineId,
   name: z.string(),
@@ -270,6 +290,15 @@ export const MachineSummary = z.object({
   online: z.boolean(),
   /** The release it runs, as it said when its link came up; absent while offline. */
   release: z.string().optional(),
+  /**
+   * When the commit of its release was made, in seconds since the epoch; absent while offline
+   * and for releases that do not say.
+   */
+  releaseTime: z.number().optional(),
+  /** Its release against the hub's; absent while offline. */
+  releaseVsHub: ReleaseVsHub.optional(),
+  /** An update to a release it does not run yet, while online; absent when there is none. */
+  update: MachineUpdateAttempt.optional(),
   /**
    * Its agents may list, read and message agents on this instance (see `peer.ts`). Off until
    * the user turns it on; agents here reach it either way.
@@ -299,7 +328,11 @@ export const UpdateMachineInput = z
   });
 export type UpdateMachineInput = z.input<typeof UpdateMachineInput>;
 
-export const ListMachinesResponse = z.object({ machines: z.array(MachineSummary) });
+export const ListMachinesResponse = z.object({
+  machines: z.array(MachineSummary),
+  /** The release this instance, the hub, runs: `dev` from a checkout. */
+  hub: z.object({ release: z.string(), releaseTime: z.number().optional() }).optional(),
+});
 export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
 
 /** How long a pairing code stays valid. */

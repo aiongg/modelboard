@@ -344,7 +344,9 @@
     {:else if current === 'machines'}
       <MachinesSettings
         machines={machines.list}
+        hub={machines.hub}
         loaded={machines.loaded}
+        listedAt={machines.listedAt}
         error={machines.error}
         boardAddress={location.origin}
         {adding}

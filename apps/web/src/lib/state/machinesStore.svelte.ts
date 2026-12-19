@@ -1,4 +1,5 @@
 import type {
+  ListMachinesResponse,
   MachineId,
   MachineMovePreview,
   MachineSummary,
@@ -11,8 +12,12 @@ import type { MachineGateway } from '../ports/machines.ts';
 /** The machines paired with the hub, and whether each can be reached, from the hub's list. */
 export class MachinesStore {
   list = $state.raw<readonly MachineSummary[]>([]);
+  /** The release the hub runs; null until the list is read, or from a hub that does not say. */
+  hub = $state.raw<NonNullable<ListMachinesResponse['hub']> | null>(null);
   /** The list has been fetched at least once. */
   loaded = $state(false);
+  /** When the list was last fetched, in epoch milliseconds. */
+  listedAt = $state(0);
 
   /** Why the last removal or change failed. */
   error = $state<string | null>(null);
@@ -34,7 +39,10 @@ export class MachinesStore {
 
   async load(): Promise<void> {
     try {
-      this.list = await this.#gateway.list();
+      const { machines, hub } = await this.#gateway.list();
+      this.list = machines;
+      this.hub = hub ?? null;
+      this.listedAt = Date.now();
       this.loaded = true;
     } catch (error) {
       console.warn('Machines list failed', error);

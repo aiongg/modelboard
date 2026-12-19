@@ -277,6 +277,7 @@ export const startServer = async (
   const hubLink = new HubLink({
     path: config.hubLinkFile,
     release: release.id,
+    releaseTime: release.time,
     runner,
     linked,
     logger,
@@ -328,6 +329,7 @@ export const startServer = async (
       sourceArchive: release.sourceArchive,
     },
     hubLink,
+    updateAttempt: () => updater?.pending() ?? Promise.resolve(null),
     projectRepo: repos.projects,
     outbox: repos.outbox,
     hostSocketPath: config.agentHostSocket,

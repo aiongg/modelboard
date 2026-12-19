@@ -10,7 +10,7 @@ export const LINK_PATH = '/api/link';
 
 /** Each side's release id, sent with the WebSocket handshake in both directions. */
 export const RELEASE_HEADER = 'x-modelboard-release';
-/** The hub's release time (`Release.time`), sent with its release id when it has one. */
+/** Each side's release time (`Release.time`), sent with its release id when it has one. */
 export const RELEASE_TIME_HEADER = 'x-modelboard-release-time';
 
 /**

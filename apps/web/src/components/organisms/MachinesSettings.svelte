@@ -1,11 +1,13 @@
 <script lang="ts">
   import type {
     CreatePairingCodeResponse,
+    ListMachinesResponse,
     MachineMovePreview,
     MachineSummary,
   } from '@modelboard/shared';
   import { copyText } from '../../lib/actions/copyText.ts';
   import { moveCounts, moveJoins, moveStatus } from '../../lib/core/machineMove.ts';
+  import { releaseText, releaseWarning, updateText } from '../../lib/core/machineRelease.ts';
   import { formatCountdown, installCommand } from '../../lib/core/pairing.ts';
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
@@ -13,8 +15,12 @@
 
   interface Props {
     machines: readonly MachineSummary[];
+    /** The release this board, the hub, runs; null until the list is read. */
+    hub: NonNullable<ListMachinesResponse['hub']> | null;
     /** The list has been read at least once. */
     loaded: boolean;
+    /** When the list was read (epoch ms), for its times and whether an update still builds. */
+    listedAt: number;
     /** Why removing or renaming a machine failed. */
     error: string | null;
     /** This board's address, as the other computer reaches it. */
@@ -44,7 +50,9 @@
 
   let {
     machines,
+    hub,
     loaded,
+    listedAt,
     error,
     boardAddress,
     adding,
@@ -162,6 +170,9 @@
     same here only when you allow it for that computer.
   </p>
 
+  {#if hub}
+    <p class="hint">This board runs {releaseText(hub.release, hub.releaseTime, listedAt)}.</p>
+  {/if}
   {#if !loaded}
     <p class="hint">Reading the list of machines…</p>
   {:else if machines.length === 0}
@@ -170,6 +181,7 @@
     <ul class="list">
       {#each machines as machine (machine.id)}
         {@const status = moveStatus(machine)}
+        {@const warning = releaseWarning(machine.releaseVsHub)}
         <li class="row">
           <StatusDot tone={machine.online ? 'ok' : 'idle'} />
           <div class="info">
@@ -206,8 +218,20 @@
             {/if}
             <span class="meta">
               {machine.online ? 'Online' : 'Offline: its projects are unavailable until it returns'}
-              {#if machine.release}· release {machine.release}{/if}
+              {#if machine.release}· {releaseText(
+                  machine.release,
+                  machine.releaseTime,
+                  listedAt,
+                )}{/if}
             </span>
+            {#if warning}
+              <span class="warning" role="status">
+                {warning}{hub ? `, which runs ${hub.release}` : ''}
+              </span>
+            {/if}
+            {#if machine.update}
+              <span class="meta">{updateText(machine.update, listedAt)}</span>
+            {/if}
             {#if status}
               <span class={status.done ? 'meta' : 'move'} role="status">{status.text}</span>
               {#if status.error}<span class="error">{status.error}</span>{/if}
@@ -422,6 +446,12 @@
     margin: 0;
     color: var(--color-ink-muted);
     font-size: var(--text-xs);
+  }
+
+  .warning {
+    color: var(--color-warning);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
 
   .move {

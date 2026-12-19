@@ -90,7 +90,13 @@ export const buildTestApp = async (
   authMode: 'disabled' | 'password' = 'disabled',
   staticDir?: string,
   host: AgentHostClient = new UnavailableAgentHostClient(FALLBACK_MODELS),
-  link: { heartbeatMs?: number; retryMs?: { min: number; max: number }; pollMs?: number } = {},
+  link: {
+    heartbeatMs?: number;
+    retryMs?: { min: number; max: number };
+    pollMs?: number;
+    /** This instance's release time, as a hub and as a machine. */
+    releaseTime?: number;
+  } = {},
   install: InstallFiles = { script: join(repoRoot, 'scripts/install.sh'), sourceArchive: null },
   extra: Partial<AppDeps> = {},
 ): Promise<TestApp> => {
@@ -142,7 +148,7 @@ export const buildTestApp = async (
       join(home, '.config', 'modelboard', 'paired-machines.json'),
       logger,
     ),
-    release: { id: release, time: null },
+    release: { id: release, time: link.releaseTime ?? null },
     logger,
     ...(link.heartbeatMs !== undefined && { heartbeatMs: link.heartbeatMs }),
   });

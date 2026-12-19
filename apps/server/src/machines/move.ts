@@ -436,7 +436,7 @@ const holdsData = (preview: RunnerExportPreview): boolean =>
   Object.entries(preview.counts).some(([table, count]) => count > 0 && !SETUP_TABLES.has(table));
 
 /** One JSON request to the machine over its link; the body of the answer as text. */
-const linkCall = (
+export const linkCall = (
   links: MachineLinks,
   machineId: string,
   method: string,

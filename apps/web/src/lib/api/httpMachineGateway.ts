@@ -12,8 +12,8 @@ import type { HttpClient } from './httpClient.ts';
 // `.on(null)`: the hub's list, pairing codes and link are always this instance's, whatever
 // machine the shown project lives on.
 export const createHttpMachineGateway = (http: HttpClient): MachineGateway => ({
-  async list() {
-    return (await http.on(null).get(apiPaths.machines(), ListMachinesResponse)).machines;
+  list() {
+    return http.on(null).get(apiPaths.machines(), ListMachinesResponse);
   },
   async remove(id) {
     await http.on(null).delete(apiPaths.machine(id));
