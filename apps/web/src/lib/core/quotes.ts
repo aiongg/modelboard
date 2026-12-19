@@ -12,15 +12,18 @@
  * line on each side (`serializeDraft`); `parseDraft` splits it back.
  */
 
-/** Where a quote comes from. Each kind has one header form (`quoteHeader`). */
-export type QuoteSource = {
+/** A chat entry: the agent's reply or the owner's message. */
+export interface MessageQuoteSource {
   readonly kind: 'message';
   readonly entryId: string;
   /** The agent's name (a task key or title) for its reply; null for the owner's own message. */
   readonly who: string | null;
   /** The entry's time as shown in the chat. */
   readonly at: string;
-};
+}
+
+/** Where a quote comes from. Each kind has one header form (`quoteHeader`). */
+export type QuoteSource = MessageQuoteSource;
 
 export interface Quote {
   readonly source: QuoteSource;
@@ -48,7 +51,7 @@ const field = (text: string): string => text.replace(/[,\]\n]/g, ' ').trim();
 /** The quote's first line, without the `> ` prefix. */
 export const quoteHeader = (source: QuoteSource): string => {
   const who = source.who === null ? OWNER : `${field(source.who)}${REPLY}`;
-  return `[${who}, ${field(source.at)}, entry ${source.entryId}]`;
+  return `[${who}, ${field(source.at) || '?'}, entry ${source.entryId}]`;
 };
 
 const MESSAGE_HEADER = /^> \[([^,\]\n]+), ([^\]\n]+), entry ([\w:-]+)\]$/;

@@ -10,6 +10,7 @@
   import { modelName } from '../../lib/core/modelLabel.ts';
   import { quotaWarning } from '../../lib/core/quota.ts';
   import { rewindWarning } from '../../lib/core/rewind.ts';
+  import type { Quote } from '../../lib/core/quotes.ts';
   import { groupTranscript, hasTurns } from '../../lib/core/transcript.ts';
   import Icon from '../atoms/Icon.svelte';
   import IconButton from '../atoms/IconButton.svelte';
@@ -80,7 +81,7 @@
     bgRows.find((row) => row.toolUseId === toolUseId)?.workflow ?? null;
   let chatEl = $state<HTMLElement>();
   let footerEl = $state<HTMLElement>();
-  let composer = $state<ReturnType<typeof Composer>>();
+  let composer = $state<{ addQuote: (quote: Quote) => void }>();
 
   /** Scrolls to a tool step, opening the folded steps that hold it first. */
   const showStep = async (toolUseId: string) => {
@@ -314,7 +315,7 @@
   <QuoteButton
     root={chatEl}
     floor={footerEl}
-    onQuote={(quote) => {
+    onQuote={(quote: Quote) => {
       composer?.addQuote(quote);
     }}
   />

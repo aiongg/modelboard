@@ -220,8 +220,9 @@
     fields.slice(0, parsed.texts.length).findIndex((each) => each === document.activeElement);
 
   /**
-   * The caret as the user last left it in a field. A field's own reading turns to 0 while the
-   * page's selection is elsewhere, as it is when text is quoted.
+   * The caret as the user last left it in a field; it stays when the focus leaves, since
+   * selecting text to quote takes the focus away. A field's own reading turns to 0 while the
+   * page's selection is elsewhere.
    */
   let typedAt: DraftCaret | null = null;
 
@@ -252,18 +253,30 @@
   }
 
   /**
-   * Puts a quote at the caret, or after everything when the composer has no focus, and the
-   * caret on a new line under it.
+   * Puts a quote where the caret was last left in the composer, or after everything, and the
+   * caret on a new line under it. False: the message has no room for it.
    */
-  export function addQuote(quote: Quote) {
+  export function addQuote(quote: Quote): boolean {
+    const left = typedAt;
+    const at =
+      left !== null &&
+      left.part < parsed.texts.length &&
+      left.offset <= (parsed.texts[left.part] ?? '').length
+        ? left
+        : null;
     // The message must stay within the limit; a quote that would pass it is cut short.
-    const room = MESSAGE_TEXT_MAX - draft.length - quote.source.entryId.length - 100;
-    if (room <= 0) return;
-    const part = focusedPart();
-    const at = part !== -1 && typedAt?.part === part ? typedAt : null;
-    const next = insertQuote(parsed, at, { ...quote, text: quote.text.slice(0, room) });
+    let text = quote.text;
+    let next = insertQuote(parsed, at, { ...quote, text });
+    for (;;) {
+      const excess = serializeDraft(next.draft).length - MESSAGE_TEXT_MAX;
+      if (excess <= 0) break;
+      text = text.slice(0, Math.max(0, text.length - excess)).trimEnd();
+      if (text === '') return false;
+      next = insertQuote(parsed, at, { ...quote, text });
+    }
     onDraft(serializeDraft(next.draft));
     void placeCaret(next.caret);
+    return true;
   }
 
   function dropQuote(index: number, focus = true) {
@@ -276,6 +289,8 @@
   function partKey(event: KeyboardEvent, index: number): boolean {
     const target = fields[index];
     if (solo || !target || event.isComposing || event.shiftKey) return false;
+    // Holding Backspace clears a reply, not the quotes and text above it.
+    if (event.repeat && (event.key === 'Backspace' || event.key === 'Delete')) return false;
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
     if (target.selectionStart !== target.selectionEnd) return false;
     const at = target.selectionStart;

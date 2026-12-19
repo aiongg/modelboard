@@ -23,14 +23,20 @@
   const EDGE = 8;
 
   let selected = $state<SelectedQuote | null>(null);
+  /**
+   * The selection a press on the button caught. A tap clears the page's selection before its
+   * click, and the button stays until then, so the click does not reach what lies under it.
+   */
+  let held = $state<SelectedQuote | null>(null);
+  const shown = $derived(held ?? selected);
 
   function update() {
     selected = root ? selectedQuote(root) : null;
   }
 
   const position = $derived.by(() => {
-    if (!selected || !root) return null;
-    const { rect, bounds } = selected;
+    if (!shown || !root) return null;
+    const { rect, bounds } = shown;
     const area = root.getBoundingClientRect();
     const bottom = Math.min(area.bottom, floor?.getBoundingClientRect().top ?? area.bottom);
     if (rect.bottom < area.top || rect.top > bottom) return null;
@@ -56,8 +62,9 @@
   });
 
   function quote() {
-    if (!selected) return;
-    const { quote } = selected;
+    if (!shown) return;
+    const { quote } = shown;
+    held = null;
     selected = null;
     window.getSelection()?.removeAllRanges();
     onQuote(quote);
@@ -74,9 +81,15 @@
     style:top="{position.top}px"
     style:left="{position.left}px"
     onpointerdown={(event) => {
-      // A tap would clear the selection before its click; quote while it is there.
       event.preventDefault();
-      quote();
+      held = selected;
+      // A press that never becomes a click lets the button go with the selection.
+      setTimeout(() => {
+        held = null;
+      }, 1500);
+    }}
+    onpointercancel={() => {
+      held = null;
     }}
     onclick={quote}
   >
