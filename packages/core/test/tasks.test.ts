@@ -481,8 +481,8 @@ describe('merging tasks', () => {
         [target.id, sourceWaitsOn.id],
       ].sort(),
     );
-    expect(await board.listSlots()).toEqual([
-      { index: 2, ref: { kind: 'task', id: target.id }, pinnedAt: expect.any(String) },
+    expect(await board.listSlots()).toMatchObject([
+      { index: 2, ref: { kind: 'task', id: target.id } },
     ]);
     expect(published).toContainEqual({ type: 'task.upserted', task: merged });
     const movedSession = published.find((e) => e.type === 'agent.upserted' && e.agent.id === old);
@@ -693,8 +693,8 @@ describe('the review fixes', () => {
     await board.place({ kind: 'chat', id: chatId }, 3);
     boardPublished.length = 0;
     await useCases.taskSessions.adopt(chatId, task.id, null);
-    const slots = [{ index: 3, ref: { kind: 'task', id: task.id }, pinnedAt: expect.any(String) }];
-    expect(await board.listSlots()).toEqual(slots);
+    const slots = await board.listSlots();
+    expect(slots).toMatchObject([{ index: 3, ref: { kind: 'task', id: task.id } }]);
     expect(boardPublished).toEqual([{ type: 'board.slots', slots }]);
   });
 

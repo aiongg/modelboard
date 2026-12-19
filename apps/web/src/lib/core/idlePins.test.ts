@@ -13,14 +13,29 @@ interface Pin extends PinActivity {
 describe('splitIdlePins', () => {
   it('folds pins whose item and pin have both been quiet for 72 hours', () => {
     const pins: Pin[] = [
-      { name: 'fresh pin, old task', activityAt: ago(30 * DAY), pinnedAt: ago(DAY), status: 'reported' },
+      {
+        name: 'fresh pin, old task',
+        activityAt: ago(30 * DAY),
+        pinnedAt: ago(DAY),
+        status: 'reported',
+      },
       { name: 'old pin', activityAt: ago(5 * DAY), pinnedAt: ago(10 * DAY), status: 'reported' },
-      { name: 'old pin, recent work', activityAt: ago(DAY), pinnedAt: ago(9 * DAY), status: 'reported' },
+      {
+        name: 'old pin, recent work',
+        activityAt: ago(DAY),
+        pinnedAt: ago(9 * DAY),
+        status: 'reported',
+      },
       { name: 'needs you', activityAt: ago(9 * DAY), pinnedAt: ago(9 * DAY), status: 'asks_you' },
       { name: 'failed', activityAt: ago(9 * DAY), pinnedAt: ago(9 * DAY), status: 'stalled' },
       { name: 'working', activityAt: ago(9 * DAY), pinnedAt: ago(9 * DAY), status: 'working' },
       { name: 'at 72h', activityAt: ago(IDLE_PIN_MS), pinnedAt: ago(IDLE_PIN_MS), status: 'todo' },
-      { name: 'just under', activityAt: ago(IDLE_PIN_MS - 1), pinnedAt: ago(9 * DAY), status: 'todo' },
+      {
+        name: 'just under',
+        activityAt: ago(IDLE_PIN_MS - 1),
+        pinnedAt: ago(9 * DAY),
+        status: 'todo',
+      },
       { name: 'pin time unknown', activityAt: ago(4 * DAY), pinnedAt: null, status: 'reported' },
     ];
     const { active, idle } = splitIdlePins(pins, (p) => p.pinnedAt, NOW);

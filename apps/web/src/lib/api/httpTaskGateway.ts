@@ -93,13 +93,11 @@ export const createHttpBoardSlotGateway = (http: HttpClient): BoardSlotGateway =
       .slots;
   },
   async removeMany(refs) {
-    return (
-      await http.on(null).post(apiPaths.boardSlotsRemoveMany(), { refs }, BoardSlotsResponse)
-    ).slots;
+    return (await http.on(null).post(apiPaths.boardSlotsRemoveMany(), { refs }, BoardSlotsResponse))
+      .slots;
   },
   async restore(slots) {
-    return (
-      await http.on(null).post(apiPaths.boardSlotsRestore(), { slots }, BoardSlotsResponse)
-    ).slots;
+    return (await http.on(null).post(apiPaths.boardSlotsRestore(), { slots }, BoardSlotsResponse))
+      .slots;
   },
 });

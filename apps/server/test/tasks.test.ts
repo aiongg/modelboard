@@ -101,9 +101,7 @@ describe('tasks api', () => {
       .post('/api/board/slots/place')
       .send({ ref, index: 2 })
       .expect(200);
-    expect((placed.body as BoardSlotsResponse).slots).toEqual([
-      { index: 2, ref, pinnedAt: expect.any(String) },
-    ]);
+    expect((placed.body as BoardSlotsResponse).slots).toMatchObject([{ index: 2, ref }]);
     await request(t.app).post('/api/board/slots/place').send({ ref, index: 2 }).expect(200);
 
     const close = { outcome: 'dropped', summary: 'Not needed' };

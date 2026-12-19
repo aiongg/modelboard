@@ -83,7 +83,8 @@ export class BoardSlotsStore {
   /** Unpins all of `refs` in one write; returns their slots as they were, for `restore`. */
   removeMany(refs: readonly BoardSlotRef[]): BoardSlot[] {
     const removed = this.slots.filter((s) => refs.some((r) => sameSlotRef(s.ref, r)));
-    if (removed.length > 0) this.#writes.push({ kind: 'removeMany', refs: removed.map((s) => s.ref) });
+    if (removed.length > 0)
+      this.#writes.push({ kind: 'removeMany', refs: removed.map((s) => s.ref) });
     return removed;
   }
 
