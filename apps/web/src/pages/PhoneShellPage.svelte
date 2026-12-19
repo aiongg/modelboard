@@ -90,7 +90,7 @@
   });
 
   const page = $derived(pageRouteOf(router));
-  // The usage badge in the nav's top bar.
+  // The usage badge in the nav's top bar, and which rows the project tree shows as recent.
   let now = $state(Date.now());
   $effect(() => {
     loadNavUsage(settings, machines);
@@ -115,7 +115,13 @@
   // Home: one list, pinned first.
   let query = $state('');
   const listed = $derived(views.listed(null));
-  const homeNav = new HomeNav(views, projectFolders, devicePrefs, () => listed);
+  const homeNav = new HomeNav(
+    views,
+    projectFolders,
+    devicePrefs,
+    () => listed,
+    () => now,
+  );
   const search = getSearchStore();
   $effect(() => {
     search.set(query, null);

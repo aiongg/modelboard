@@ -1,10 +1,17 @@
-import { newFolderId, newProjectId, type Project, type ProjectId } from '@modelboard/shared';
+import {
+  newFolderId,
+  newProjectId,
+  type Project,
+  type ProjectId,
+  type TaskStatus,
+} from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import type { FolderView, FolderViewNode } from './projectFolders.ts';
 import {
   groupOrAll,
   projectTree,
   projectsOfGroup,
+  recentItems,
   type TreeNode,
   type WorkStat,
 } from './projectTree.ts';
@@ -74,5 +81,44 @@ describe('projectsOfGroup', () => {
     expect(projectsOfGroup(view, craft.id)).toEqual([a, b, c]);
     expect(projectsOfGroup(view, 'all').slice(0, 4)).toEqual([a, b, c, d]);
     expect(projectsOfGroup(view, 'all')).toHaveLength(5);
+  });
+});
+
+describe('recentItems', () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const hoursAgo = (id: string, hours: number, status: TaskStatus = 'reported') => ({
+    id,
+    status,
+    activityAt: new Date(now - hours * 3_600_000).toISOString(),
+  });
+  const ids = (items: readonly { id: string }[]): string[] => items.map((i) => i.id);
+
+  it('keeps up to five items from the last two days, and every one that needs you at any age', () => {
+    const items = [
+      hoursAgo('r1', 1),
+      hoursAgo('r2', 2),
+      hoursAgo('r3', 3),
+      hoursAgo('r4', 4),
+      hoursAgo('r5', 5),
+      hoursAgo('r6', 6),
+      hoursAgo('old', 49),
+      hoursAgo('asks', 100, 'asks_you'),
+      hoursAgo('stalled', 200, 'stalled'),
+      hoursAgo('working', 300, 'working'),
+    ];
+    expect(ids(recentItems(items, now))).toEqual([
+      'r1',
+      'r2',
+      'r3',
+      'r4',
+      'r5',
+      'asks',
+      'stalled',
+      'working',
+    ]);
+  });
+
+  it('keeps nothing when every item is old and idle', () => {
+    expect(recentItems([hoursAgo('a', 49), hoursAgo('b', 72, 'todo')], now)).toEqual([]);
   });
 });

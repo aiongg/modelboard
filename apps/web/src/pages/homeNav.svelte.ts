@@ -24,6 +24,7 @@ export class HomeNav {
   readonly #folders: ProjectFoldersStore;
   readonly #prefs: DevicePrefsStore;
   readonly #listed: () => readonly Listed[];
+  readonly #now: () => number;
 
   /** The shown group: the saved one, or All when its folder is gone. */
   readonly group: NavGroup = $derived.by(() =>
@@ -51,6 +52,7 @@ export class HomeNav {
         this.#views.workOf(this.#byProject.get(id)),
       ),
       this.#byProject,
+      this.#now(),
     ),
   );
   /** The projects of the shown group, in tree order. */
@@ -63,11 +65,14 @@ export class HomeNav {
     folders: ProjectFoldersStore,
     prefs: DevicePrefsStore,
     listed: () => readonly Listed[],
+    /** The time, in ms, that decides which items are recent; read reactively. */
+    now: () => number,
   ) {
     this.#views = views;
     this.#folders = folders;
     this.#prefs = prefs;
     this.#listed = listed;
+    this.#now = now;
   }
 
   isOpen = (key: string): boolean => this.#prefs.navNodeOpen(key, startsOpen(key));

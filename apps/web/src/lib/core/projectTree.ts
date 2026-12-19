@@ -1,4 +1,4 @@
-import type { FolderId, ProjectId } from '@modelboard/shared';
+import type { FolderId, ProjectId, TaskStatus } from '@modelboard/shared';
 import type { FolderView, FolderViewNode } from './projectFolders.ts';
 
 /** What a project, or a folder of projects, has open: its tasks and task-less chats. */
@@ -18,6 +18,38 @@ export const addWork = (a: WorkStat, b: WorkStat): WorkStat => ({
   failed: a.failed + b.failed,
   working: a.working + b.working,
 });
+
+/** What one open task or chat with `status` adds to its project's stat. */
+export const workOfStatus = (status: TaskStatus): WorkStat => ({
+  count: 1,
+  needs: status === 'asks_you' || status === 'review' ? 1 : 0,
+  failed: status === 'stalled' ? 1 : 0,
+  working: status === 'working' || status === 'queued' ? 1 : 0,
+});
+
+/** How long after its last activity an item still shows under its open project. */
+export const RECENT_MS = 48 * 60 * 60 * 1000;
+/** At most this many recent items show under an open project. */
+export const RECENT_MAX = 5;
+
+/**
+ * The items an open project shows before "Show all", in their order: every one that needs you,
+ * failed or works, whatever its age, and those active in the last `RECENT_MS` while fewer than
+ * `RECENT_MAX` show. `activityAt` is the time the list is sorted by.
+ */
+export const recentItems = <T extends { readonly activityAt: string; readonly status: TaskStatus }>(
+  items: readonly T[],
+  now: number,
+): T[] => {
+  const since = now - RECENT_MS;
+  const shown: T[] = [];
+  for (const item of items) {
+    const stat = workOfStatus(item.status);
+    if (stat.needs + stat.failed + stat.working > 0) shown.push(item);
+    else if (shown.length < RECENT_MAX && Date.parse(item.activityAt) >= since) shown.push(item);
+  }
+  return shown;
+};
 
 /** The group the nav shows: a top-level folder, or every one. */
 export type NavGroup = FolderId | 'all';
