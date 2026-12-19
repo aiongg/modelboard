@@ -127,7 +127,7 @@
       <IconButton icon={ArrowLeft} label="Back in the rail" size="sm" onclick={onBack} />
       <span class="back-title">{contentTitle}</span>
       {#if contentRows.length > 0}
-        <OverflowMenu label="Menu" rows={contentRows} sheet={compact} align="end" />
+        <OverflowMenu label="Resource menu" rows={contentRows} sheet={compact} align="end" />
       {/if}
     </div>
     <div class="content">{@render content()}</div>
@@ -341,7 +341,7 @@
   {#if quoted}
     <div class="quoted" role="status">
       <span class="quoted-text">
-        Quoted in your message<span class="quoted-count"> · {quoted.count}</span>
+        Quoted in your message<span class="quoted-count">&nbsp;·&nbsp;{quoted.count}</span>
       </span>
       {#if compact}
         <button type="button" class="quoted-go" onclick={quoted.onGo}>Go to message</button>
