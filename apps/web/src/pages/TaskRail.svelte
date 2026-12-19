@@ -110,6 +110,8 @@
      * there itself.
      */
     onLarge: (card: MockupItem | NoteItem) => void;
+    /** A card shows large over the task view; the rail waits for it to close. */
+    largeOpen?: boolean;
     /** A pinned note to scroll to and highlight once the overview shows it, e.g. from the chat. */
     focusNote?: ItemId | null;
     /** `focusNote` was shown. */
@@ -125,6 +127,7 @@
     nav,
     shownChat,
     onLarge,
+    largeOpen = false,
     focusNote = null,
     onFocused,
     onClosed,
@@ -411,7 +414,10 @@
   // A note deleted while open here (or in the large view over it) takes the rail back.
   $effect(() => {
     const target = current;
-    if (target?.kind === 'card' && tasks.deletedHere(target.cardId)) untrack(() => nav.back());
+    if (!largeOpen && target?.kind === 'card' && tasks.deletedHere(target.cardId))
+      untrack(() => {
+        nav.back();
+      });
   });
 
   /** The pinned note highlighted after the chat's strip led to it. */
@@ -427,6 +433,10 @@
       flashId = id;
       onFocused?.();
     });
+  });
+
+  $effect(() => {
+    if (flashId === null) return;
     const timer = setTimeout(() => {
       flashId = null;
     }, 1600);
@@ -877,8 +887,8 @@
 {/snippet}
 
 {#snippet pinnedNoteList()}
-  {#if pinnedNotes.length > 0 && cardCtx}
-    {@const ctx = cardCtx}
+  {#if pinnedNotes.length > 0}
+    {@const ctx = noteActions}
     <div class="pinned-notes">
       {#each pinnedNotes as card (card.id)}
         {@const note = noteView(card)}

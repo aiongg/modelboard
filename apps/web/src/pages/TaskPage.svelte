@@ -24,7 +24,6 @@
   import { resolveBindings } from '../lib/core/shortcuts.ts';
   import { chatNote, earlierVersions, noteItemCount } from '../lib/core/taskRail.ts';
   import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
-  import { railSearch } from '../lib/routing/railRoute.ts';
   import { boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
@@ -415,11 +414,7 @@
         : () => {
             const title = splitNoteTitle(note.data.text).title;
             tasks.deleteNote(home, note, title === null ? 'note' : `“${title}”`);
-            // A phone shows the panel's overview in the overlay's place, so neither the
-            // overlay nor the rail's view of the note is left to step back through.
-            if (compact)
-              router.navigate(`${taskPath(taskId)}?${railSearch(null)}`, { replace: true });
-            else closeMockup();
+            closeMockup();
           }}
       onClose={closeMockup}
       {compact}
@@ -450,6 +445,7 @@
     nav={railNav}
     shownChat={sessionId}
     onLarge={openLarge}
+    largeOpen={mockup !== null}
     {focusNote}
     onFocused={() => {
       focusNote = null;
