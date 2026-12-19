@@ -282,7 +282,9 @@
   const split = $derived(splitSubTasks(subTasks));
 
   const catchupView = $derived.by((): RailCatchupView | null => {
-    const catchup = detail?.catchup ?? null;
+    // Until the detail arrives the text is unknown, and "Nothing needs you" would be a guess.
+    if (!detail) return null;
+    const catchup = detail.catchup ?? null;
     const shape = catchupShape(catchup, sessions.length);
     if (shape === 'hidden') return null;
     const ask = tasks.catchupAsk(taskId);
