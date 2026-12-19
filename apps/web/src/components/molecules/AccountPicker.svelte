@@ -1,18 +1,16 @@
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import UserRound from '@lucide/svelte/icons/user-round';
   import { accountLabel, type PickerAccount } from '../../lib/core/accounts.ts';
-  import ChipButton from '../atoms/ChipButton.svelte';
-  import Icon from '../atoms/Icon.svelte';
+  import IconButton from '../atoms/IconButton.svelte';
   import Popover from '../atoms/Popover.svelte';
   import AccountList from './AccountList.svelte';
 
-  /** A chip naming the Claude account a new agent starts on, opening the machine's accounts. */
+  /** An account icon opening the machine's accounts; its tooltip names the account a new agent starts on. */
   interface Props {
     /** Null: the machine's active account (only when it lists no accounts). */
     account: string | null;
     accounts: readonly PickerAccount[];
-    /** Why the account can't be chosen now, e.g. "m2 is offline": the chip is disabled. */
+    /** Why the account can't be chosen now, e.g. "m2 is offline": the button is disabled. */
     blocked?: string | null | undefined;
     onChange: (account: string | null) => void;
   }
@@ -27,20 +25,19 @@
 
 <span class="picker" data-drag-ignore data-pan-ignore>
   <span class="anchor" bind:this={anchor}>
-    <ChipButton
-      pressed={open}
+    <IconButton
+      icon={UserRound}
+      label="Claude account: {label}{blocked === null ? '' : ` (${blocked})`}"
+      title="Claude account: {label}{blocked === null ? '' : ` (${blocked})`}"
+      size="sm"
+      active={open}
       disabled={blocked !== null}
       aria-haspopup="dialog"
-      title="Claude account: {label}{blocked === null ? '' : ` (${blocked})`}"
-      aria-label="Claude account: {label}{blocked === null ? '' : ` (${blocked})`}"
+      aria-expanded={open}
       onclick={() => {
         open = !open;
       }}
-    >
-      <Icon icon={UserRound} size={12} />
-      <span class="text">{label}</span>
-      <Icon icon={ChevronDown} size={12} />
-    </ChipButton>
+    />
   </span>
   <Popover
     {open}
@@ -73,7 +70,7 @@
     min-width: 0;
   }
 
-  /* The menu spans the row the chip is in. */
+  /* The menu spans the row the button is in. */
   @media (max-width: 600px) {
     .picker {
       position: static;
@@ -83,13 +80,6 @@
   .anchor {
     display: inline-flex;
     min-width: 0;
-  }
-
-  .text {
-    max-width: 10ch;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .body {
