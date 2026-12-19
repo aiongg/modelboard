@@ -1,6 +1,8 @@
 <script lang="ts" module>
+  import { SvelteMap } from 'svelte/reactivity';
+
   /** Phases the owner folded or unfolded, by workflow and phase title, while the page is open. */
-  const folds = new Map<string, boolean>();
+  const folds = new SvelteMap<string, boolean>();
 </script>
 
 <script lang="ts">
@@ -35,21 +37,17 @@
   );
   type Group = (typeof groups)[number];
 
-  /** Bumped on a fold so `isOpen` reads the plain map again. */
-  let foldVersion = $state(0);
   /** Agents showing their result, by phase and position. */
   const expanded = new SvelteSet<string>();
 
   const foldKey = (title: string) => `${id}\u0000${title}`;
   const isOpen = (group: Group): boolean => {
-    void foldVersion;
     if (group.title === null) return true;
     return folds.get(foldKey(group.title)) ?? phaseStartsOpen(group.agents);
   };
   const toggle = (group: Group) => {
     if (group.title === null) return;
     folds.set(foldKey(group.title), !isOpen(group));
-    foldVersion++;
   };
 </script>
 
