@@ -49,6 +49,7 @@ const BOARD_CALLS: Readonly<Record<string, readonly string[]>> = {
   ask_answer: ['answer'],
   ask_escalate: ['question'],
   catchup_update: ['text'],
+  needs_you: ['text'],
 };
 
 const SUBAGENT_TOOLS: ReadonlySet<string> = new Set(['Agent', 'Task']);
@@ -343,7 +344,7 @@ export const gatherCatchup = async (
   const since = until === null ? 'the start' : clockTime(until);
   const brief = items.find((item) => item.kind === 'note');
   const lines = [
-    '# Current catch-up',
+    '# Current Needs you text',
     stored?.updatedAt
       ? `(written ${clockTime(stored.updatedAt)} by ${stored.updatedBy === 'system' ? 'a refresh' : (stored.updatedBy ?? 'unknown')})`
       : '',
@@ -366,7 +367,7 @@ export const gatherCatchup = async (
     if (text.trim() !== '') lines.push(indent(clip(text, SUBTASK_TEXT_MAX)));
     const catchup = childCatchups.get(child.id);
     if (catchup !== undefined)
-      lines.push(indent(`Its catch-up:\n${clip(catchup, SUBTASK_TEXT_MAX)}`));
+      lines.push(indent(`Its Needs you:\n${clip(catchup, SUBTASK_TEXT_MAX)}`));
   }
   if (changed.length === 0) lines.push('(none)');
   lines.push('', `# Cards added since ${since}`);

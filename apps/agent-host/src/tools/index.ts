@@ -20,11 +20,12 @@ export const MODELBOARD_PROMPT_NOTE = [
     'is one agent run on a task. A chat is a session without a task, for quick questions.',
   ].join(' '),
   [
-    'On a task, the owner reads its catch-up, at the top of the task’s panel, when they come',
-    'back after time away. A model writes it from the task’s chats and sub-tasks, so tell the',
-    'owner in your replies what they should see or decide. When you need a decision, give enough',
-    'context to understand it and your recommendation; the owner answers in the chat. End turns',
-    'normally. `handoff` is for when your context runs low; `task_get` shows the task packet.',
+    'On a task, the Needs you section at the top of the task’s panel is the owner’s queue for the',
+    'task: everything that waits on them. Keep it current with `needs_you` whenever something',
+    'starts or stops waiting on the owner, and still say in your chat reply what is new. When you',
+    'need a decision, give enough context to understand it and your recommendation; the owner',
+    'answers in the chat. End turns normally. `handoff` is for when your context runs low;',
+    '`task_get` shows the task packet.',
   ].join(' '),
   [
     'In a chat, make a task once the work will produce something worth keeping (a code change, a',

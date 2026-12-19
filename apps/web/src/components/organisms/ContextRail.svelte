@@ -25,7 +25,7 @@
   } from '../types.ts';
 
   /**
-   * The task view's context rail, top to bottom: Catch-up, Chats, Sub-tasks, Resources, and
+   * The task view's context rail, top to bottom: Needs you, Chats, Sub-tasks, Resources, and
    * Task (pin, rename, close, merge…; a row with a form opens it in place under the row).
    * Something opened from it (or from the chat) replaces the overview under a slim back row.
    */

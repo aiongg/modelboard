@@ -44,14 +44,14 @@ export interface TaskPacketInput {
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
   /** Said by whoever started the session. */
   note: string | null;
-  /** The task's catch-up text; '' when there is none. */
+  /** The task's Needs you text; '' when there is none. */
   catchup: string;
 }
 
 const PROTOCOL_REMINDER =
   'You work on this task as one of its sessions. Tell the owner in your replies what they ' +
-  'should see or decide; a model writes the task’s catch-up from them. For a decision, give ' +
-  'the context and your recommendation, and the owner answers in the chat. Close ' +
+  'should see or decide, and keep the Needs you section current with needs_you. For a ' +
+  'decision, give the context and your recommendation, and the owner answers in the chat. Close ' +
   'sub-tasks you created when they are done, with the evidence in the summary; close a top-level task only when ' +
   'the owner asks. Use handoff() when your context runs low. When your reply shows the owner ' +
   'a file to look at (an image, screenshot, mockup, PDF or report), add it with ' +
@@ -123,7 +123,7 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
       brief === '' ? '(no brief)' : byAuthor(`${task.id}-brief`, input.briefAuthor, brief),
     ]),
     ...section('State', task.state.trim() === '' ? [] : [task.state]),
-    ...section('Catch-up', input.catchup.trim() === '' ? [] : [input.catchup]),
+    ...section('Needs you', input.catchup.trim() === '' ? [] : [input.catchup]),
     ...section(
       'Cards',
       cards.map(
