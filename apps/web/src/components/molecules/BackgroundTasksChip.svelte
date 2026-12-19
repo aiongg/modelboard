@@ -85,7 +85,7 @@
               <span class="time">{taskElapsed(row.startedAt, now)}</span>
             </button>
             {#if row.workflow}
-              <WorkflowAgents workflow={row.workflow} {now} />
+              <WorkflowAgents workflow={row.workflow} {now} id={row.toolUseId ?? row.taskId} />
             {/if}
           </li>
         {/each}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { gridLayout, gridWidth } from './workflow.ts';
+import type { WorkflowAgent } from '@modelboard/shared';
+import { gridLayout, gridWidth, phaseStartsOpen, shortLabels } from './workflow.ts';
 
 describe('gridLayout', () => {
   it('keeps a small run on one row when it fits', () => {
@@ -42,5 +43,42 @@ describe('gridLayout', () => {
     expect(cut.shown[2]).toBe(0);
     expect(cut.shown.reduce((a, b) => a + b, 0) + cut.hidden).toBe(343);
     expect(gridWidth(cut.shown, cut.rows, cut.box)).toBeLessThanOrEqual(200);
+  });
+});
+
+describe('shortLabels', () => {
+  it('drops a shared prefix that ends in a colon', () => {
+    expect(shortLabels(['extract:b000a', 'extract:b000b', 'extract:b101a'])).toEqual([
+      'b000a',
+      'b000b',
+      'b101a',
+    ]);
+    expect(shortLabels(['pairmerge:b157'])).toEqual(['b157']);
+  });
+
+  it('keeps labels with no shared prefix, or one without a colon', () => {
+    expect(shortLabels(['extract:a', 'merge:b'])).toEqual(['extract:a', 'merge:b']);
+    expect(shortLabels(['review-a', 'review-b'])).toEqual(['review-a', 'review-b']);
+    expect(shortLabels(['x:', 'x:a'])).toEqual(['x:', 'x:a']);
+    expect(shortLabels([])).toEqual([]);
+  });
+});
+
+describe('phaseStartsOpen', () => {
+  const agent = (state: WorkflowAgent['state']): WorkflowAgent => ({
+    label: 'a',
+    phase: 'P',
+    state,
+    toolCalls: 0,
+    startedAt: null,
+    durationMs: null,
+    outcome: null,
+  });
+
+  it('opens a running phase or one with a failure, folds a finished or waiting one', () => {
+    expect(phaseStartsOpen([agent('done'), agent('working'), agent('waiting')])).toBe(true);
+    expect(phaseStartsOpen([agent('done'), agent('failed')])).toBe(true);
+    expect(phaseStartsOpen([agent('done'), agent('done')])).toBe(false);
+    expect(phaseStartsOpen([agent('waiting')])).toBe(false);
   });
 });

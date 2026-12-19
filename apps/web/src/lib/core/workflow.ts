@@ -107,15 +107,35 @@ export const workflowLine = (workflow: WorkflowProgress): string => {
   return parts.join(' · ');
 };
 
-/** The short status beside an agent: "waiting", "failed", or "12 calls · 4m". */
-export const agentMeta = (agent: WorkflowAgent, now: number): string => {
+/** Calls an agent made, "12 calls"; empty before its first. */
+export const agentCalls = (agent: WorkflowAgent): string =>
+  agent.toolCalls > 0 ? `${agent.toolCalls} ${agent.toolCalls === 1 ? 'call' : 'calls'}` : '';
+
+/** The status beside an agent: "waiting", "failed", or how long it ran, "4m". */
+export const agentTime = (agent: WorkflowAgent, now: number): string => {
   if (agent.state === 'waiting') return 'waiting';
   if (agent.state === 'failed') return 'failed';
   const ms =
     agent.durationMs ?? (agent.startedAt === null ? null : Math.max(0, now - agent.startedAt));
-  const parts: string[] = [];
-  if (agent.toolCalls > 0)
-    parts.push(`${agent.toolCalls} ${agent.toolCalls === 1 ? 'call' : 'calls'}`);
-  if (ms !== null) parts.push(durationLabel(ms));
-  return parts.join(' · ');
+  return ms === null ? '' : durationLabel(ms);
 };
+
+/**
+ * Labels without the prefix every one of them shares when it ends in ':'
+ * ("extract:b000a" → "b000a"). Labels stay whole when one is nothing but the prefix.
+ */
+export const shortLabels = (labels: readonly string[]): string[] => {
+  const common = labels.reduce<string | null>((prefix, label) => {
+    if (prefix === null) return label;
+    let i = 0;
+    while (i < prefix.length && i < label.length && prefix[i] === label[i]) i++;
+    return prefix.slice(0, i);
+  }, null);
+  const cut = common === null ? 0 : common.lastIndexOf(':') + 1;
+  if (cut === 0 || labels.some((label) => label.length === cut)) return [...labels];
+  return labels.map((label) => label.slice(cut));
+};
+
+/** A phase starts unfolded while an agent in it works, or when one failed. */
+export const phaseStartsOpen = (agents: readonly WorkflowAgent[]): boolean =>
+  agents.some((a) => a.state === 'working' || a.state === 'failed');
