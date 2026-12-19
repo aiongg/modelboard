@@ -1,15 +1,12 @@
 <script lang="ts">
   import Activity from '@lucide/svelte/icons/activity';
   import Bot from '@lucide/svelte/icons/bot';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
-  import CircleX from '@lucide/svelte/icons/circle-x';
   import Cog from '@lucide/svelte/icons/cog';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Terminal from '@lucide/svelte/icons/terminal';
+  import type { BackgroundTask } from '@modelboard/shared';
   import {
-    type ChipRow,
     chipSummary,
-    durationLabel,
     taskElapsed,
     taskLabel,
     taskProgress,
@@ -21,8 +18,8 @@
   import WorkflowAgents from './WorkflowAgents.svelte';
 
   interface Props {
-    /** Running tasks first, then at most one finished workflow. */
-    rows: readonly ChipRow[];
+    /** The agent's running background tasks. */
+    rows: readonly BackgroundTask[];
     /** Called for a row that has a tool call; the list collapses after. */
     onOpenStep: (toolUseId: string) => void;
   }
@@ -35,28 +32,13 @@
   let open = $state(false);
   let now = $state(Date.now());
   let root = $state<HTMLElement>();
-  const running = $derived(rows.filter((row) => row.outcome === 'running'));
-  // While anything runs the chip sums up the running work; the finished workflow is a list row.
-  const summary = $derived(chipSummary(running.length > 0 ? running : rows));
-  const iconOf = (row: ChipRow) =>
-    row.outcome === 'done'
-      ? CircleCheck
-      : row.outcome === 'failed'
-        ? CircleX
-        : row.workflow
-          ? LayoutGrid
-          : ICONS[row.kind];
-  const progressOf = (row: ChipRow) =>
+  const summary = $derived(chipSummary(rows));
+  const iconOf = (row: BackgroundTask) => (row.workflow ? LayoutGrid : ICONS[row.kind]);
+  const progressOf = (row: BackgroundTask) =>
     row.workflow ? workflowLine(row.workflow) : taskProgress(row);
-  const timeOf = (row: ChipRow, now: number) =>
-    row.outcome === 'running'
-      ? taskElapsed(row.startedAt, now)
-      : row.durationMs === null
-        ? ''
-        : durationLabel(row.durationMs);
 
   $effect(() => {
-    if (running.length === 0) return;
+    if (rows.length === 0) return;
     const timer = setInterval(() => {
       now = Date.now();
     }, TICK_MS);
@@ -94,16 +76,14 @@
                 onOpenStep(toolUseId);
               }}
             >
-              <span class="icon" data-outcome={row.outcome}>
-                <Icon icon={iconOf(row)} size={14} />
-              </span>
+              <span class="icon"><Icon icon={iconOf(row)} size={14} /></span>
               <span class="text">
                 <span class="desc">{taskLabel(row)}</span>
                 {#if progressOf(row) !== ''}
                   <span class="progress">{progressOf(row)}</span>
                 {/if}
               </span>
-              <span class="time">{timeOf(row, now)}</span>
+              <span class="time">{taskElapsed(row.startedAt, now)}</span>
             </button>
             {#if row.workflow}
               <WorkflowAgents workflow={row.workflow} {now} id={row.toolUseId ?? row.taskId} />
@@ -121,14 +101,10 @@
         now = Date.now();
       }}
     >
-      {#if running.length > 0}
-        <Spinner size={11} label="Running" />
-      {/if}
+      <Spinner size={11} label="Running" />
       {#if summary}
         {@const workflow = summary.task.workflow}
-        <span class="icon" data-outcome={summary.task.outcome}>
-          <Icon icon={iconOf(summary.task)} size={13} />
-        </span>
+        <span class="icon"><Icon icon={iconOf(summary.task)} size={13} /></span>
         <!-- A few letters of the name stay beside a wide workflow grid. -->
         <span class="label" style:min-width="min({Math.min(summary.label.length, 6)}ch, 20%)">
           {summary.label}
@@ -140,7 +116,7 @@
         {/if}
         {#if summary.more > 0}
           <span class="more">+{summary.more}</span>
-        {:else if summary.task.outcome === 'running'}
+        {:else}
           <span class="time">{taskElapsed(summary.task.startedAt, now)}</span>
         {/if}
       {/if}
@@ -180,14 +156,6 @@
 
   .icon {
     display: inline-flex;
-  }
-
-  .icon[data-outcome='done'] {
-    color: var(--color-success);
-  }
-
-  .icon[data-outcome='failed'] {
-    color: var(--color-danger);
   }
 
   .label {

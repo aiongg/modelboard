@@ -41,6 +41,7 @@
   import ReceivedMessage from '../molecules/ReceivedMessage.svelte';
   import StepsFold from '../molecules/StepsFold.svelte';
   import TaskBrief from '../molecules/TaskBrief.svelte';
+  import WorkflowCard from '../molecules/WorkflowCard.svelte';
 
   interface Props {
     groups: readonly TranscriptGroup[];
@@ -388,6 +389,15 @@
       steps={group.steps}
       pending={group.pending}
       failed={group.failed}
+      {running}
+      {loadStepEntries}
+      onOpenStep={task?.onOpenStep}
+      {toolImage}
+      {liveWorkflow}
+    />
+  {:else if group.kind === 'workflow'}
+    <WorkflowCard
+      step={group.step}
       {running}
       {loadStepEntries}
       onOpenStep={task?.onOpenStep}

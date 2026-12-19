@@ -99,6 +99,14 @@
                 />
               {/each}
             </ul>
+          {:else if group.kind === 'workflow'}
+            <ul class="steps">
+              <ToolCallRow
+                step={group.step}
+                running={running && subagent.status === 'running'}
+                {loadStepEntries}
+              />
+            </ul>
           {:else if group.kind === 'text'}
             <AssistantText text={group.text} />
           {/if}

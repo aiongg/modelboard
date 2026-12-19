@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowAgent } from '@modelboard/shared';
-import { gridLayout, gridWidth, phaseStartsOpen, shortLabels } from './workflow.ts';
+import type { WorkflowAgent, WorkflowProgress } from '@modelboard/shared';
+import {
+  gridLayout,
+  gridWidth,
+  phaseStartsOpen,
+  shortLabels,
+  workflowDuration,
+  workflowOutcome,
+} from './workflow.ts';
 
 describe('gridLayout', () => {
   it('keeps a small run on one row when it fits', () => {
@@ -80,5 +87,49 @@ describe('phaseStartsOpen', () => {
     expect(phaseStartsOpen([agent('done'), agent('failed')])).toBe(true);
     expect(phaseStartsOpen([agent('done'), agent('done')])).toBe(false);
     expect(phaseStartsOpen([agent('waiting')])).toBe(false);
+  });
+});
+
+describe('workflowOutcome', () => {
+  const run = (...states: WorkflowAgent['state'][]): WorkflowProgress => ({
+    phases: [],
+    agents: states.map((state, i) => ({
+      label: `a${i}`,
+      phase: null,
+      state,
+      toolCalls: 1,
+      startedAt: 1_000 + i * 1_000,
+      durationMs: state === 'done' ? 60_000 : null,
+      outcome: null,
+    })),
+    omitted: 0,
+  });
+  const started = { text: 'started', isError: false };
+
+  it('runs while live progress comes in or the call waits in a running turn', () => {
+    expect(workflowOutcome({ result: started, workflow: null }, run('working'), false)).toBe(
+      'running',
+    );
+    expect(workflowOutcome({ result: null, workflow: null }, null, true)).toBe('running');
+  });
+
+  it('is done, failed or stopped once its final progress is stored', () => {
+    expect(workflowOutcome({ result: started, workflow: run('done', 'done') }, null, false)).toBe(
+      'done',
+    );
+    expect(workflowOutcome({ result: started, workflow: run('done', 'failed') }, null, true)).toBe(
+      'failed',
+    );
+    // Stopped by hand: agents left waiting or working, none failed.
+    const stopped = run('done', 'working', 'waiting');
+    expect(workflowOutcome({ result: started, workflow: stopped }, null, false)).toBe('stopped');
+    const error = { text: 'script error', isError: true };
+    expect(workflowOutcome({ result: error, workflow: null }, null, false)).toBe('failed');
+    expect(workflowOutcome({ result: null, workflow: null }, null, false)).toBe('stopped');
+  });
+
+  it('measures the run from its first start to its last end', () => {
+    expect(workflowDuration(run('done', 'done'))).toBe(61_000);
+    expect(workflowDuration({ phases: [], agents: [], omitted: 0 })).toBeNull();
   });
 });

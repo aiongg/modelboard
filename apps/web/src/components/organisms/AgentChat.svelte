@@ -26,7 +26,7 @@
     sentSinceLastTurn,
   } from '../../lib/core/pickup.ts';
   import BackgroundTasksChip from '../molecules/BackgroundTasksChip.svelte';
-  import { backgroundRows, chipRows } from '../../lib/core/backgroundTasks.ts';
+  import { backgroundRows } from '../../lib/core/backgroundTasks.ts';
   import Composer from '../molecules/Composer.svelte';
   import PickupOffer from '../molecules/PickupOffer.svelte';
   import PickupWaiting from '../molecules/PickupWaiting.svelte';
@@ -75,7 +75,6 @@
   );
   const busy = $derived(isBusy(agent.status));
   const bgRows = $derived(backgroundRows(agent));
-  const chip = $derived(chipRows(agent, chat.entries));
   const liveWorkflow = (toolUseId: string) =>
     bgRows.find((row) => row.toolUseId === toolUseId)?.workflow ?? null;
   let chatEl = $state<HTMLElement>();
@@ -332,7 +331,7 @@
         }}
       />
     {/if}
-    <BackgroundTasksChip rows={chip} onOpenStep={showStep} />
+    <BackgroundTasksChip rows={bgRows} onOpenStep={showStep} />
     <Composer
       running={busy}
       {compact}
