@@ -26,7 +26,7 @@ describe('gridLayout', () => {
     const phone = gridLayout([343], 190);
     expect(phone).toMatchObject({ rows: 7, box: 6 });
     expect(phone.hidden).toBeGreaterThan(0);
-    expect(phone.shown[0]! + phone.hidden).toBe(343);
+    expect((phone.shown[0] ?? 0) + phone.hidden).toBe(343);
     expect(gridWidth(phone.shown, 7, 6)).toBeLessThanOrEqual(190);
   });
 
