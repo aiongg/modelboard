@@ -58,6 +58,7 @@
   import { deskKeydown } from './deskKeys.ts';
   import { FolderPicking } from './folderPicking.svelte.ts';
   import { NavPinDrag } from './navPinDrag.svelte.ts';
+  import { JustPinned } from './justPinned.svelte.ts';
   import { NavRowCommands } from './navRowCommands.svelte.ts';
   import { openItemProject, openItemProjects, startChatWith } from './newChat.ts';
   import EditGroupsPage from './EditGroupsPage.svelte';
@@ -205,7 +206,9 @@
     router.navigate(item.ref.kind === 'task' ? taskPath(item.ref.id) : chatViewPath(item.ref.id));
   }
 
+  const justPinned = new JustPinned();
   const rowCommands = new NavRowCommands(tasks, slots, {
+    onPinned: justPinned.mark,
     // As the chat's own Close chat does.
     onChatClosed: (item) => {
       if (item.id === currentId) router.navigate(boardPath());
@@ -328,10 +331,11 @@
     }}
     pinned={homeNav.pinned}
     idlePins={homeNav.idlePins}
+    landed={justPinned.ids}
     idleOpen={homeNav.idleOpen}
     onIdleOpen={homeNav.setIdleOpen}
     onUnpinIdle={() => {
-      unpinIdle(slots, tasks, homeNav.idlePins);
+      unpinIdle(slots, tasks, homeNav.idlePins, justPinned.mark);
     }}
     view={homeNav.view}
     onView={homeNav.setView}
