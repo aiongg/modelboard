@@ -17,7 +17,6 @@ import {
 } from '@modelboard/shared';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { heldMachineSettings } from '../core/machineDefaults.ts';
-import { withMissingLogins, type PickerAccount } from '../core/accounts.ts';
 import { mergeQuota, quotaKey, type SharedReading } from '../core/quota.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { SettingsGateway } from '../ports/settingsGateway.ts';
@@ -221,25 +220,9 @@ export class SettingsStore {
     return name;
   }
 
-  /**
-   * The accounts to pick from for agents on `machine` (`null`: this instance): its own, plus each
-   * login that another instance has and it lacks, marked as missing there. One login is one
-   * account across machines (account UUID, else email).
-   */
-  pickerAccounts(machine: MachineId | null, machineName: string): readonly PickerAccount[] {
-    const instances = [
-      { machine: null, accounts: this.accounts },
-      ...[...this.#machines].map(([id, m]) => ({ machine: id, accounts: m.accounts })),
-      ...[...this.#heldChoices].map(([id, m]) => ({ machine: id, accounts: m.accounts })),
-    ];
-    const others = instances.filter((i) => i.machine !== machine);
-    return withMissingLogins(
-      machine,
-      this.of(machine).accounts,
-      others,
-      machineName,
-      (m, name) => this.#quota.get(m)?.find((q) => q.account === name)?.accountUuid ?? null,
-    );
+  /** The accounts agents on `machine` (`null`: this instance) pick from: only its own. */
+  pickerAccounts(machine: MachineId | null): readonly Account[] {
+    return this.of(machine).accounts;
   }
 
   /**

@@ -130,6 +130,7 @@
       statusText(row),
       row.email === row.title ? null : row.email,
       row.plan === null ? null : planName(row.plan),
+      row.sameLoginAs.length === 0 ? null : `Same login as ${row.sameLoginAs.join(', ')}`,
     ]
       .filter((part) => part !== null)
       .join(' · ');

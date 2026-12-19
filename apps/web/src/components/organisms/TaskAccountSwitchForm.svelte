@@ -1,6 +1,5 @@
 <script lang="ts">
-  import type { AccountRef, AccountSwitchPlan } from '@modelboard/shared';
-  import type { PickerAccount } from '../../lib/core/accounts.ts';
+  import type { Account, AccountRef, AccountSwitchPlan } from '@modelboard/shared';
   import { accountSwitchPreview, switchTargetLabel } from '../../lib/core/accountSwitch.ts';
   import Button from '../atoms/Button.svelte';
   import TextInput from '../atoms/TextInput.svelte';
@@ -12,7 +11,7 @@
    */
   interface Props {
     /** The accounts of the machine the task's project is on. */
-    accounts: readonly PickerAccount[];
+    accounts: readonly Account[];
     /** Why no account can be picked now, e.g. "m2 is offline". */
     blocked?: string | null | undefined;
     /** The settings' context size above which a moved chat starts fresh; the field starts there. */

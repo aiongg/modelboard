@@ -143,8 +143,7 @@ export const agentChatData = (
       return settings.of(machine()).models;
     },
     get accounts() {
-      const here = machine();
-      return settings.pickerAccounts(here, here === null ? 'this computer' : machineName(here));
+      return settings.pickerAccounts(machine());
     },
     get run() {
       const applied = appliedRun(this.agent, agents.outbox.get(id) ?? NO_MESSAGES);

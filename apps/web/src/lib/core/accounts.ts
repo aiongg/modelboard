@@ -5,27 +5,21 @@ import {
   sameAccount,
   STORE_ACCOUNT_EMAILS,
 } from '@modelboard/shared';
-import type { Account, AccountRef, MachineId } from '@modelboard/shared';
-
-/** An account as the pickers list it; `missingOn` marks a login this machine does not have. */
-export interface PickerAccount extends Account {
-  /** The machine (by name) where this login is not signed in; the row can't be picked. */
-  readonly missingOn?: string;
-}
+import type { Account, AccountRef } from '@modelboard/shared';
 
 export interface AccountChoice {
   /** What picking it stores (`accountRefOf`); null: the agent follows whichever account is active. */
   value: AccountRef | null;
+  /** The account's name; null for "Active account". */
+  name: string | null;
   /** Unique among the rows of one list. */
   key: string;
   /** The login email; "Unknown login (name)" when that is not known. */
   label: string;
-  /** The owner's label for it, when set. */
+  /** The owner's label for it, when set; the account's name when another shares its login. */
   detail: string | null;
-  /** "Not signed in here", or on the machine where the login is missing; null when fine. */
+  /** "Not signed in here", or the other accounts on the same login; null when fine. */
   note: string | null;
-  /** The row can't be picked: the login is not on this machine. */
-  unavailable: boolean;
   /** Whether to show the plan usage of `value`. */
   showUsage: boolean;
 }
@@ -39,7 +33,7 @@ const labelExtra = (a: Account): string | null => (a.label === a.name ? null : a
  * while there are named rows to pick. `storeEmails`: `STORE_ACCOUNT_EMAILS`.
  */
 export const accountChoices = (
-  accounts: readonly PickerAccount[],
+  accounts: readonly Account[],
   followActive = true,
   storeEmails = STORE_ACCOUNT_EMAILS,
 ): AccountChoice[] => {
@@ -49,38 +43,47 @@ export const accountChoices = (
       ? [
           {
             value: null,
+            name: null,
             key: '',
             label: 'Active account',
             detail: active === undefined ? null : accountTitle(active),
             note: null,
-            unavailable: false,
             showUsage: active === undefined,
           },
         ]
       : []),
-    ...accounts.map((a) => ({
-      value: a.missingOn === undefined ? accountRefOf(a, storeEmails) : null,
-      key: a.missingOn === undefined ? `name:${a.name}` : `login:${a.identity ?? a.name}`,
-      label: a.identity ?? `Unknown login (${a.name})`,
-      detail: labelExtra(a),
-      note:
-        a.missingOn !== undefined
-          ? `Not signed in on ${a.missingOn}`
-          : a.signedIn === false
+    ...accounts.map((a) => {
+      const shared = sameLoginAs(accounts, a.name);
+      return {
+        value: accountRefOf(a, storeEmails),
+        name: a.name,
+        key: `name:${a.name}`,
+        label: a.identity ?? `Unknown login (${a.name})`,
+        detail: labelExtra(a) ?? (shared.length > 0 ? a.name : null),
+        note:
+          a.signedIn === false
             ? 'Not signed in here'
-            : null,
-      unavailable: a.missingOn !== undefined,
-      showUsage: a.missingOn === undefined,
-    })),
+            : shared.length > 0
+              ? `Same login as ${shared.join(', ')}`
+              : null,
+        showUsage: true,
+      };
+    }),
   ];
 };
 
-/** Whether the row is the agent's account `account` (null: the active one), by login. */
+/**
+ * Whether the row is the agent's account `account` (null: the active one): by name when `account`
+ * names one of `accounts`, so two accounts on one login are told apart; else by login.
+ */
 export const isPicked = (
   choice: AccountChoice,
   account: AccountRef | null,
   accounts: readonly Account[],
-): boolean => !choice.unavailable && sameAccount(accounts, choice.value, account);
+): boolean =>
+  choice.name !== null && account !== null && accounts.some((a) => a.name === account)
+    ? choice.name === account
+    : sameAccount(accounts, choice.value, account);
 
 /** What an agent's account is called: the login email, else the name or owner label; '' if unknown. */
 export const accountLabel = (accounts: readonly Account[], account: AccountRef | null): string => {
@@ -88,42 +91,18 @@ export const accountLabel = (accounts: readonly Account[], account: AccountRef |
   return found === undefined ? (account ?? '') : accountTitle(found);
 };
 
-/** One instance's accounts, `null` for this instance. */
-export interface LoginSource {
-  machine: MachineId | null;
-  accounts: readonly Account[];
-}
-
-const sameLogin = (
-  a: { uuid: string | null; email: string | null },
-  b: { uuid: string | null; email: string | null },
-): boolean =>
-  (a.uuid !== null && a.uuid === b.uuid) ||
-  (a.email !== null && b.email !== null && a.email.toLowerCase() === b.email.toLowerCase());
-
 /**
- * `own` plus a row, marked `missingOn`, for each login that `others` have signed in and `own`
- * does not: one login is one account across machines (same account UUID, else same email), so
- * the list shows it everywhere and says where it can't be used. An account without either
- * can't be recognised and is left out.
+ * The other accounts of the same machine signed in to the same login email as `name`: two config
+ * folders on one login, which the owner should sign in again to tell apart.
  */
-export const withMissingLogins = (
-  machine: MachineId | null,
-  own: readonly Account[],
-  others: readonly LoginSource[],
-  machineName: string,
-  uuidOf: (machine: MachineId | null, account: string) => string | null = () => null,
-): PickerAccount[] => {
-  const known = own.map((a) => ({ uuid: uuidOf(machine, a.name), email: a.identity }));
-  const missing: PickerAccount[] = [];
-  for (const source of others) {
-    for (const a of source.accounts) {
-      const login = { uuid: uuidOf(source.machine, a.name), email: a.identity };
-      if (a.signedIn === false || (login.uuid === null && login.email === null)) continue;
-      if (known.some((k) => sameLogin(k, login))) continue;
-      known.push(login);
-      missing.push({ ...a, active: false, signedIn: false, missingOn: machineName });
-    }
-  }
-  return [...own, ...missing];
+export const sameLoginAs = (
+  accounts: readonly Pick<Account, 'name' | 'identity'>[],
+  name: string,
+): string[] => {
+  const email = accounts.find((a) => a.name === name)?.identity?.toLowerCase() ?? null;
+  return email === null
+    ? []
+    : accounts
+        .filter((a) => a.name !== name && a.identity?.toLowerCase() === email)
+        .map((a) => a.name);
 };
