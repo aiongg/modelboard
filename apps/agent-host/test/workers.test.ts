@@ -20,6 +20,7 @@ import {
 } from '@modelboard/core';
 import {
   DEFAULT_HANDOFF_INSTRUCTION,
+  FALLBACK_MODELS,
   handoffWritten,
   isHandoffTurn,
   newAgentId,
@@ -176,6 +177,8 @@ const setup = async () => {
       taskSessions: useCasesFor(bus).taskSessions,
       clock: systemClock,
       peers: noPeers(),
+      agents: useCasesFor(bus).agents,
+      models: () => Promise.resolve([...FALLBACK_MODELS]),
       scheduler: new SlotScheduler({
         maxRunning: 6,
         minFreeBytes: 0,
@@ -447,6 +450,42 @@ describe('config changes', () => {
     });
     expect(t.launcher.workers.size).toBe(0);
     host.supervisor.close();
+  });
+});
+
+describe('changeRunConfig', () => {
+  it('lets a running turn keep its model and switches at its end, with the line', async () => {
+    const t = await setup();
+    const host = await t.startHost();
+    await host.supervisor.sendMessage(t.agent.id, {
+      messageId: newMessageId(),
+      text: 'fix the parser',
+      source: 'user',
+      attachments: [],
+    });
+    await vi.waitFor(async () => {
+      expect(await t.statusOf(t.agent.id)).toBe('running');
+    });
+    const session = t.runtime.sessions[0];
+    if (!session) throw new Error('no session');
+    expect(await host.supervisor.changeRunConfig(t.agent.id, { model: 'opus' })).toBe(true);
+    expect((await t.repos.agents.findById(t.agent.id))?.model).toBe('opus');
+    const notices = () =>
+      host.events.flatMap(({ event }) =>
+        event.type === 'agent.entry' && event.entry.kind === 'notice' && event.entry.config
+          ? [event.entry]
+          : [],
+      );
+    expect(session.models).toEqual([]);
+    expect(notices()).toEqual([]);
+
+    session.endTurn();
+    await vi.waitFor(() => {
+      expect(session.models).toEqual(['opus']);
+      expect(notices().map((n) => n.config?.model)).toEqual([{ from: t.agent.model, to: 'opus' }]);
+    });
+    host.supervisor.close();
+    await t.launcher.shutdown('test over');
   });
 });
 

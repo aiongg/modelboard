@@ -95,6 +95,12 @@ export const turnResult = (isError: boolean): TurnResultContent => ({
   costUsd: 0.5,
 });
 
+/** Tool deps for tests that change no agent's model or effort: the fallback models. */
+export const noRunConfig = () => ({
+  models: () => Promise.resolve([...FALLBACK_MODELS]),
+  changeRunConfig: () => Promise.resolve(false),
+});
+
 /** Peer tools that find no agents and no machines, for tests that do not use them. */
 export const noPeers = (): PeerDirectory => ({
   agents: {

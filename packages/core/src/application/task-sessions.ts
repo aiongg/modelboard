@@ -445,8 +445,8 @@ export const makeTaskSessionUseCases = ({
      * which the caller sends. A task has any number of open chats: the owner starts one at any
      * time, others only its first; a handoff continues one and closes it. Idempotent on
      * `sessionId`.
-     * `defaults` are used where the input leaves model, effort or account out, before the
-     * handoff source's and the settings'.
+     * `defaults` are used where the input leaves model, effort or account out (after the task's
+     * own, for its first session), before the handoff source's and the settings'.
      */
     startSession: async (
       id: TaskId,
@@ -482,8 +482,20 @@ export const makeTaskSessionUseCases = ({
         input.handoffFrom === undefined ? undefined : checkHandoff(sessions, input.handoffFrom);
       // Composed before anything is stored, so it reads what came before this session.
       const text = await packet(id, true, note, undefined, input.handoffFrom);
-      const model = input.model ?? defaults.model ?? from?.model ?? settings.defaultModel;
-      const effort = input.effort ?? defaults.effort ?? from?.effort ?? settings.defaultEffort;
+      // The task's own model and effort are for its first session; later ones follow theirs.
+      const first = sessions.length === 0;
+      const model =
+        input.model ??
+        (first ? task.sessionModel : null) ??
+        defaults.model ??
+        from?.model ??
+        settings.defaultModel;
+      const effort =
+        input.effort ??
+        (first ? task.sessionEffort : null) ??
+        defaults.effort ??
+        from?.effort ??
+        settings.defaultEffort;
       const project = await repos.projects.findById(task.projectId);
       if (!project) throw new NotFoundError('project', task.projectId);
       // While the account is chosen automatically, a handoff's successor takes the current one

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { worksInBackground } from './agent.ts';
+import { Effort, ModelId, worksInBackground } from './agent.ts';
 import type { Agent } from './agent.ts';
 import { AgentId, AskId, ItemId, ProjectId, TaskEventId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
@@ -122,6 +122,12 @@ export const Task = z.object({
   lifecycle: TaskLifecycle,
   /** The host starts a session once the last dependency is done. */
   startWhenReady: z.boolean(),
+  /**
+   * What its first session starts with, before the starter's own model and effort. Null: the
+   * starter's. Null in events from workers on earlier releases.
+   */
+  sessionModel: ModelId.nullable().default(null),
+  sessionEffort: Effort.nullable().default(null),
   /** Agents may not close it; their close asks the owner for Review. */
   ownerReview: z.boolean(),
   priority: TaskPriority.nullable(),

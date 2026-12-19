@@ -16,6 +16,7 @@ import {
   ConflictError,
 } from '@modelboard/core';
 import {
+  FALLBACK_MODELS,
   newAgentId,
   newProjectId,
   newTaskEventId,
@@ -79,6 +80,8 @@ const setup = async () => {
   const sent: { agentId: AgentId; input: InternalMessageInput }[] = [];
   const handoffs: unknown[] = [];
   const stopped: AgentId[] = [];
+  /** `changeRunConfig` calls; the row changes as the supervisor changes it. */
+  const runConfigs: { agentId: AgentId; patch: unknown }[] = [];
   /** Sends that fail before any goes through, as when a worker will not start. */
   const failing = { sends: 0 };
   const sendMessage = (agentId: AgentId, input: InternalMessageInput) => {
@@ -106,6 +109,11 @@ const setup = async () => {
       machines: () => Promise.resolve([]),
       limit: new PeerRateLimit(),
       logger: pino({ level: 'silent' }),
+    },
+    models: () => Promise.resolve([...FALLBACK_MODELS]),
+    changeRunConfig: async (agentId, patch) => {
+      runConfigs.push({ agentId, patch });
+      return (await useCases.agents.updateAgent(agentId, patch)).runtimeConfigChanged;
     },
     onHandoff: (request) => {
       handoffs.push(request);
@@ -153,6 +161,7 @@ const setup = async () => {
     repos: deps.repos,
     failing,
     stopped,
+    runConfigs,
   };
 };
 
@@ -680,6 +689,71 @@ describe('task tools', () => {
     expect(renamed.changed).toBe(true);
     expect(await useCases.taskSessions.packet(sub, true)).toContain('Build the panel as one list');
     expect(sent).toEqual([]);
+  });
+
+  it('sets a sub-task’s model and effort for its first session, then switches its session', async () => {
+    const { json, taskWithSession, useCases, runConfigs } = await setup();
+    const lead = await taskWithSession('Lead');
+    const { created } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Panel', brief: 'Build the panel', model: 'sonnet' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+    expect((await useCases.tasks.getTask(sub)).task.sessionModel).toBe('sonnet');
+
+    const before = await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      model: 'haiku',
+      effort: 'low',
+    });
+    expect(before).toMatchObject({ model: 'haiku', effort: 'low', applies: /first session/ });
+    const { session } = (await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      start: 'now',
+    })) as { session: AgentId };
+    expect(await useCases.agents.getAgent(session)).toMatchObject({
+      model: 'haiku',
+      effort: 'low',
+    });
+    expect(runConfigs).toEqual([]);
+
+    const after = await json(lead.agent.id, 'task_update', {
+      taskId: sub,
+      model: 'opus',
+      effort: 'high',
+    });
+    expect(after).toMatchObject({ session, applies: /next turn/ });
+    expect(runConfigs).toEqual([{ agentId: session, patch: { model: 'opus', effort: 'high' } }]);
+    expect(await useCases.agents.getAgent(session)).toMatchObject({
+      model: 'opus',
+      effort: 'high',
+    });
+    // The task's own values were for its first session only.
+    expect((await useCases.tasks.getTask(sub)).task.sessionModel).toBe('haiku');
+  });
+
+  it('refuses a model the machine does not offer, and a task outside the caller’s subtree', async () => {
+    const { json, call, taskWithSession, useCases, runConfigs } = await setup();
+    const lead = await taskWithSession('Lead');
+    const other = await taskWithSession('Other');
+    const { created } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Panel', brief: 'Build the panel' }],
+    })) as { created: [{ taskId: TaskId }] };
+    const sub = created[0].taskId;
+
+    const unknown = await call(lead.agent.id, 'task_update', { taskId: sub, model: 'gpt-9' });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.text).toContain('"gpt-9" is not offered');
+    expect(unknown.text).toContain('sonnet, opus, haiku');
+
+    const stranger = await call(other.agent.id, 'task_update', { taskId: sub, model: 'opus' });
+    expect(stranger.isError).toBe(true);
+    const notBelow = await call(other.agent.id, 'task_update', {
+      taskId: lead.task.id,
+      effort: 'max',
+    });
+    expect(notBelow.isError).toBe(true);
+    expect((await useCases.tasks.getTask(sub)).task.sessionModel).toBeNull();
+    expect(runConfigs).toEqual([]);
   });
 
   it('reads and messages a task of another project by key, and refuses an unknown key', async () => {

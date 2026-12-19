@@ -896,6 +896,9 @@ export const CreateTaskInput = z.object({
   rank: z.number().optional(),
   dependsOn: DependsOn.optional(),
   startWhenReady: z.boolean().optional(),
+  /** What its first session starts with; left out: the starter's. */
+  sessionModel: ModelId.optional(),
+  sessionEffort: Effort.optional(),
   ownerReview: z.boolean().optional(),
   priority: TaskPriority.nullable().optional(),
   starred: z.boolean().optional(),

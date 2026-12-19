@@ -218,6 +218,9 @@ export interface TasksTable {
   state: string;
   lifecycle: string;
   start_when_ready: number;
+  /** See migration 0040. */
+  session_model: string | null;
+  session_effort: string | null;
   owner_review: number;
   priority: string | null;
   starred: number;

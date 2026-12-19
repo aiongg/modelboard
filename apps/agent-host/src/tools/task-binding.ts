@@ -17,6 +17,7 @@ import type {
   ItemId,
   ItemKind,
   ModelId,
+  ModelOption,
   Task,
   TaskId,
 } from '@modelboard/shared';
@@ -37,6 +38,16 @@ export interface TaskToolDeps {
   sendMessage: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
   /** Stops an agent's worker; nothing when none runs. */
   stop: (agentId: AgentId) => Promise<void>;
+  /** The models offered on the computer that runs a project's agents: null, this one. */
+  models: (machineId: string | null) => Promise<ModelOption[]>;
+  /**
+   * Changes an agent's model and effort from its next turn on, with the chat's line about it;
+   * whether anything changed.
+   */
+  changeRunConfig: (
+    agentId: AgentId,
+    patch: { model?: ModelId | undefined; effort?: Effort | undefined },
+  ) => Promise<boolean>;
   /** For messages to other agents' sessions (`sendAsAgent`). */
   peers: PeerDirectory;
   clock: Clock;

@@ -46,7 +46,7 @@ import { AgentSessionFiles, SessionFileIndexes } from './sessions/session-files.
 import { TranscriptService } from './sessions/transcript-service.ts';
 import { TaskRouter } from './tasks/task-router.ts';
 import { backfillTaskStates } from './tasks/state-backfill.ts';
-import { internalApiClient } from './machines/internal-api.ts';
+import { internalApiClient, machineModels } from './machines/internal-api.ts';
 import { MachineOutboxReader } from './machines/outbox-reader.ts';
 import { MachineAccounts } from './machines/machine-accounts.ts';
 import { RemoteWorkers } from './machines/remote-workers.ts';
@@ -336,6 +336,7 @@ export const startAgentHost = async (
       return `${agent.title} — ${key} ${task.title}`;
     },
   });
+  const models = new ModelCatalog(() => runtime.listModels(), logger);
   const supervisor: WorkerSupervisor = new WorkerSupervisor({
     launcher,
     brokerNames,
@@ -360,6 +361,9 @@ export const startAgentHost = async (
       limit: new PeerRateLimit(),
       logger,
     },
+    agents: useCases.agents,
+    models: (machineId) =>
+      machineId === null ? models.list() : machineModels(internal, machineId, logger),
     scheduler: slots,
     machineSlots: new MachineSlots(config.maxRunningAgents, logger),
     taskRuntime,
@@ -389,7 +393,6 @@ export const startAgentHost = async (
     clock: systemClock,
     logger,
   });
-  const models = new ModelCatalog(() => runtime.listModels(), logger);
   const slashCommands = new CommandCatalog(
     async (cwd, account) =>
       runtime.listCommands(cwd, await sessionConfigDir(accounts, account, logger)),

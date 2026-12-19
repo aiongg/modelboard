@@ -127,6 +127,8 @@ export const SNAPSHOT_TABLES = [
       'state',
       'lifecycle',
       'start_when_ready',
+      'session_model',
+      'session_effort',
       'owner_review',
       'priority',
       'starred',

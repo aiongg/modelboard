@@ -25,6 +25,8 @@ const task = (id: TaskId, parentId: TaskId | null, number: number): Task => ({
   state: '',
   lifecycle: 'open',
   startWhenReady: false,
+  sessionModel: null,
+  sessionEffort: null,
   ownerReview: false,
   priority: null,
   starred: false,

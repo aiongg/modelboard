@@ -47,6 +47,7 @@ export const MODELBOARD_PROMPT_NOTE = [
     'sub-task should do changes, change its brief with `task_update` before it starts; once',
     'it has started, steer it with `task_message`, which its session takes in at its next step.',
     '`task_message` reaches another task’s session, with the same limits as `agent_send`.',
+    '`task_update` also changes a sub-task’s model and effort, before or after it starts.',
   ].join(' '),
   [
     'When your reply shows the owner something to look at (an image, screenshot, mockup, PDF,',
