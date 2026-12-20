@@ -1,4 +1,10 @@
-import { AgentId, quotedAgentText } from '@modelboard/shared';
+import {
+  AgentId,
+  MESSAGE_TEXT_MAX,
+  PEER_TOOL_NAMES,
+  quotedAgentText,
+  RESOURCE_TOOL_NAMES,
+} from '@modelboard/shared';
 import type { Ask, HandoffData, Task, Timestamp } from '@modelboard/shared';
 
 /** A task as other tasks' packets name it. */
@@ -30,6 +36,8 @@ export interface TaskPacketInput {
   task: Task;
   key: string;
   brief: string | null;
+  /** The brief's card, which holds the full text. */
+  briefId: string | null;
   /** The session that wrote the brief; null when the owner did. */
   briefAuthor: string | null;
   parent: TaskRef | null;
@@ -40,7 +48,12 @@ export interface TaskPacketInput {
   children: readonly TaskRef[];
   dependsOn: readonly TaskRef[];
   /** For a new session: what happened since the last one ended. */
-  since: { answers: readonly Ask[]; messages: readonly PacketMessage[] } | null;
+  since: {
+    answers: readonly Ask[];
+    messages: readonly PacketMessage[];
+    /** The session before this one, which received those messages. */
+    previousSession: string;
+  } | null;
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
   /** Said by whoever started the session. */
   note: string | null;
@@ -101,9 +114,59 @@ const section = (title: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : ['', `## ${title}`, ...lines];
 
 /**
- * The task packet (design §4.3): everything a session needs to work on the task, as Markdown.
- * `task_get` returns it; a new session's first message is it, with what happened since the last
- * session, the last handoff and the protocol reminder.
+ * Most a packet holds. A new session's first message is its packet, so it stays under
+ * `MESSAGE_TEXT_MAX`, with room for the quote markers and anything a sender adds.
+ */
+export const PACKET_TEXT_MAX = MESSAGE_TEXT_MAX - 10_000;
+
+/** Each part's own cap; a part also gets no more than what the parts before it left. */
+const BRIEF_MAX = 20_000;
+const HANDOFF_MAX = 20_000;
+const NOTE_MAX = 4_000;
+const BLOCK_MAX = 20_000;
+const LINE_MAX = 2_000;
+const MESSAGE_MAX = 1_500;
+const MESSAGES_MAX = 40_000;
+/** Room for a quote's markers and the line that says what was shortened. */
+const SLACK = 400;
+
+/** `text`, cut to `max` characters with a note on where the rest is. */
+const clip = (text: string, max: number, rest: string): string => {
+  if (text.length <= max) return text;
+  const note = `\n… (shortened; ${rest})`;
+  return text.slice(0, Math.max(0, max - note.length)) + note;
+};
+
+/** The heading and lines of a section as the packet joins them; 0 for an empty one. */
+const sectionSize = (lines: readonly string[]): number =>
+  lines.length === 0 ? 0 : 60 + lines.reduce((n, l) => n + l.length + 1, 0);
+
+/**
+ * The lines that fit in `budget`, in order; when some don't, `more` says how many were left
+ * out, as the last line.
+ */
+const fit = (
+  lines: readonly string[],
+  budget: number,
+  more: (left: number) => string,
+): string[] => {
+  const kept: string[] = [];
+  let used = 60 + SLACK;
+  for (const line of lines) {
+    if (used + line.length + 1 > budget) break;
+    kept.push(line);
+    used += line.length + 1;
+  }
+  const left = lines.length - kept.length;
+  return left === 0 ? kept : [...kept, more(left)];
+};
+
+/**
+ * The task packet (design §4.3): everything a session needs to work on the task, as Markdown,
+ * at most `PACKET_TEXT_MAX` characters. `task_get` returns it; a new session's first message is
+ * it, with what happened since the last session and the protocol reminder. When it would be
+ * longer, the parts that matter most keep their room (header, brief, handoff, note, Needs you,
+ * open asks, state) and the long lists are cut, each saying where the rest is.
  */
 export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean): string => {
   const { task } = input;
@@ -113,63 +176,140 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const cards = input.cards
     .filter((c) => !c.superseded)
     .sort((a, b) => standingRank(a) - standingRank(b));
+  const children = [...input.children].sort(
+    (a, b) => Number(a.lifecycle !== 'open') - Number(b.lifecycle !== 'open'),
+  );
   const brief = input.brief?.trim() ?? '';
-  const lines = [
+  const header = [
     `# ${input.key} ${task.title}`,
     `Task id: ${task.id}. Lifecycle: ${task.lifecycle}${task.ownerReview ? ' (the owner reviews closing)' : ''}${task.review ? ', waiting for the owner to review your close' : ''}.`,
     ...(input.parent ? [`Parent: ${input.parent.key} ${input.parent.title}`] : []),
     ...(input.requester ? [`Requested by: ${input.requester.key} ${input.requester.title}`] : []),
-    ...section('Brief', [
-      brief === '' ? '(no brief)' : byAuthor(`${task.id}-brief`, input.briefAuthor, brief),
-    ]),
-    ...section('State', task.state.trim() === '' ? [] : [task.state]),
-    ...section('Needs you', input.catchup.trim() === '' ? [] : [input.catchup]),
-    ...section(
-      'Cards',
-      cards.map(
-        (c) => `- ${c.id} ${c.kind}${c.pinned ? ' (pinned)' : ''}: ${c.title} — ${c.summary}`,
-      ),
-    ),
-    ...section('Open asks', open.map(askLine)),
-    ...section('Answered asks', answered.map(askLine)),
-    ...section('Sub-tasks', input.children.map(refLine)),
-    ...section('Waits for', input.dependsOn.map(refLine)),
   ];
-  if (forNewSession) {
-    const since = input.since;
-    lines.push(
-      ...section('Answers since the last session', since ? since.answers.map(askLine) : []),
-      ...section(
-        'Messages since the last session',
-        since
-          ? since.messages.map(
-              (m, i) =>
-                `- ${m.at}:\n${quotedAgentText(`${task.id}-m${String(i)}`, m.from, m.text)}`,
-            )
-          : [],
-      ),
-    );
-    if (input.handoff) {
-      const h = input.handoff;
-      lines.push(
-        ...section('Handoff from the last session', [
-          byAuthor(
-            h.cardId,
-            h.author,
-            [
-              h.summary,
-              '',
-              `Next step: ${h.nextStep}`,
-              ...h.openQuestions.map((q) => `- Open question: ${q}`),
-            ].join('\n'),
-          ),
-        ]),
-      );
-    }
-    if (input.note !== null && input.note.trim() !== '') {
-      lines.push(...section('Note from whoever started this session', [input.note]));
-    }
-    lines.push('', PROTOCOL_REMINDER);
-  }
+  let budget =
+    PACKET_TEXT_MAX - sectionSize(header) - (forNewSession ? PROTOCOL_REMINDER.length + 2 : 0);
+  /** A section of one block of text, cut to its cap and to what is left. */
+  const block = (text: string, max: number, rest: string, quote: (t: string) => string) => {
+    if (text.trim() === '') return [];
+    const lines = [quote(clip(text, Math.max(0, Math.min(max, budget) - 60 - SLACK), rest))];
+    budget -= sectionSize(lines);
+    return lines;
+  };
+  /** A section of lines, cut to its cap and to what is left. */
+  const list = (lines: readonly string[], max: number, more: (left: number) => string) => {
+    const kept = fit(lines, Math.min(max, budget), more);
+    budget -= sectionSize(kept);
+    return kept;
+  };
+  const line = (text: string): string => clip(text, LINE_MAX, 'cut for length');
+
+  // Highest priority first: each takes its room before the next is cut to what is left.
+  const briefLines =
+    brief === ''
+      ? ['(no brief)']
+      : block(
+          brief,
+          BRIEF_MAX,
+          input.briefId === null
+            ? 'the full brief is the task’s first note'
+            : `read the full brief with ${RESOURCE_TOOL_NAMES.read} ${input.briefId}`,
+          (t) => byAuthor(`${task.id}-brief`, input.briefAuthor, t),
+        );
+  const h = input.handoff;
+  const handoffLines = h
+    ? block(
+        [
+          h.summary,
+          '',
+          `Next step: ${h.nextStep}`,
+          ...h.openQuestions.map((q) => `- Open question: ${q}`),
+        ].join('\n'),
+        HANDOFF_MAX,
+        h.author === null
+          ? `read the full handoff with ${RESOURCE_TOOL_NAMES.read} ${h.cardId}`
+          : `the full handoff is the handoff call of session ${h.author}: read it with ${PEER_TOOL_NAMES.read}`,
+        (t) => byAuthor(h.cardId, h.author, t),
+      )
+    : [];
+  const noteLines =
+    forNewSession && input.note !== null
+      ? block(input.note, NOTE_MAX, 'the note was longer', (t) => t)
+      : [];
+  const catchupLines = block(input.catchup, BLOCK_MAX, 'read it with task_get', (t) => t);
+  const openLines = list(
+    open.map((a) => line(askLine(a))),
+    Infinity,
+    (n) => `- ${String(n)} more open asks`,
+  );
+  const stateLines = block(task.state, BLOCK_MAX, 'the state was longer', (t) => t);
+  const since = forNewSession ? input.since : null;
+  // The newest messages first, shown oldest first.
+  const messageLines = since
+    ? list(
+        since.messages
+          .map(
+            (m, i) =>
+              `- ${m.at}:\n${quotedAgentText(
+                `${task.id}-m${String(i)}`,
+                m.from,
+                clip(
+                  m.text,
+                  MESSAGE_MAX,
+                  `session ${since.previousSession} received it whole: read it with ${PEER_TOOL_NAMES.read}`,
+                ),
+              )}`,
+          )
+          .reverse(),
+        MESSAGES_MAX,
+        (n) =>
+          `- ${String(n)} earlier messages left out: session ${since.previousSession} received them; read them with ${PEER_TOOL_NAMES.read}`,
+      ).reverse()
+    : [];
+  const sinceAnswerLines = since
+    ? list(
+        since.answers.map((a) => line(askLine(a))),
+        Infinity,
+        (n) => `- ${String(n)} more answers`,
+      )
+    : [];
+  const cardLines = list(
+    cards.map((c) =>
+      line(`- ${c.id} ${c.kind}${c.pinned ? ' (pinned)' : ''}: ${c.title} — ${c.summary}`),
+    ),
+    Infinity,
+    (n) => `- ${String(n)} more cards: list them with ${RESOURCE_TOOL_NAMES.list}`,
+  );
+  const answeredLines = list(
+    answered.map((a) => line(askLine(a))),
+    Infinity,
+    (n) => `- ${String(n)} earlier answered asks left out`,
+  );
+  const childLines = list(
+    children.map((c) => line(refLine(c))),
+    Infinity,
+    (n) => `- ${String(n)} more sub-tasks: list them with task_list`,
+  );
+  const waitLines = list(
+    input.dependsOn.map((d) => line(refLine(d))),
+    Infinity,
+    (n) => `- ${String(n)} more`,
+  );
+
+  const lines = [
+    ...header,
+    ...section('Brief', briefLines),
+    ...section('State', stateLines),
+    ...section('Needs you', catchupLines),
+    ...section('Cards', cardLines),
+    ...section('Open asks', openLines),
+    ...section('Answered asks', answeredLines),
+    ...section('Sub-tasks', childLines),
+    ...section('Waits for', waitLines),
+    ...section('Answers since the last session', sinceAnswerLines),
+    ...section('Messages since the last session', messageLines),
+    ...section('Handoff from the last session', handoffLines),
+    ...section('Note from whoever started this session', noteLines),
+  ];
+  if (forNewSession) lines.push('', PROTOCOL_REMINDER);
   return lines.join('\n');
 };

@@ -1,6 +1,7 @@
 import type { Clock, ItemUseCases, Repositories, TaskUseCases } from '@modelboard/core';
 import {
   APPROVAL_OPTION_IDS,
+  CATCHUP_TEXT_MAX,
   deriveTaskStatus,
   isHandoffTurn,
   NOTE_TEXT_MAX,
@@ -46,7 +47,10 @@ export type StartTaskSession = (taskId: TaskId, next: NextTaskSession) => Promis
 
 export interface TaskSessionsDeps {
   repos: Repositories;
-  tasks: Pick<TaskUseCases, 'recordTurn' | 'appendJournal' | 'openAsk' | 'answerAsk'>;
+  tasks: Pick<
+    TaskUseCases,
+    'recordTurn' | 'appendJournal' | 'openAsk' | 'answerAsk' | 'writeCatchup'
+  >;
   items: Pick<ItemUseCases, 'createItem'>;
   startTaskSession: StartTaskSession;
   /** Settles a permission request of the agent's worker as its ask was answered. */
@@ -467,12 +471,28 @@ export class TaskSessions {
       });
     } catch (err) {
       logger.error({ err, agentId: agent.id, taskId: task.id }, 'starting the next session failed');
+      const why = err instanceof Error ? err.message : String(err);
       await this.#stall(task, agent.id, {
         reason: 'error',
-        detail: `The next session did not start: ${err instanceof Error ? err.message : String(err)}`,
+        detail: `The next session did not start: ${why}`,
         resetsAt: null,
       });
+      // The stall clears with the next turn and its tile shows no detail; Needs you keeps it.
+      await this.#tellOwner(
+        task.id,
+        `- After session ${agent.id} handed off, the next session did not start (${why}). ` +
+          'Start one from this task; its first message has the handoff.',
+      ).catch((e: unknown) => {
+        logger.error({ err: e, taskId: task.id }, 'noting the failed start failed');
+      });
     }
+  }
+
+  /** Puts `line` first in the task's Needs you, keeping what is there. */
+  async #tellOwner(taskId: TaskId, line: string): Promise<void> {
+    const current = (await this.#d.repos.taskCatchups.find(taskId))?.text.trim() ?? '';
+    const text = (current === '' ? line : `${line}\n${current}`).slice(0, CATCHUP_TEXT_MAX);
+    await this.#d.tasks.writeCatchup(taskId, text, 'system');
   }
 
   #stallAt(stall: WorkerTurnStall): TaskStall {
