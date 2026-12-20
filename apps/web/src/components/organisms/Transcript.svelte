@@ -11,7 +11,7 @@
     QuestionAnswers,
     WorkflowProgress,
   } from '@modelboard/shared';
-  import { tick, type Snippet } from 'svelte';
+  import { tick, untrack, type Snippet } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import type { FileRef } from '../../lib/core/fileRefs.ts';
   import { canFork } from '../../lib/core/fork.ts';
@@ -20,6 +20,15 @@
   import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import type { QuoteSource } from '../../lib/core/quotes.ts';
+  import { keepUnchangedGroups } from '../../lib/core/sameGroups.ts';
+  import {
+    groupWithStep,
+    limitAfterGrowth,
+    limitShowing,
+    WINDOW_GROUPS,
+    WINDOW_STEP,
+    windowStart,
+  } from '../../lib/core/transcriptWindow.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type {
     AttachedItem,
@@ -94,7 +103,7 @@
   }
 
   let {
-    groups,
+    groups: rebuilt,
     running,
     live,
     loading,
@@ -122,6 +131,10 @@
     task,
     quoteName,
   }: Props = $props();
+
+  let kept: readonly TranscriptGroup[] = [];
+  /** The groups, with those that did not change since the last rebuild kept as they were. */
+  const groups = $derived.by(() => (kept = keepUnchangedGroups(kept, rebuilt)));
 
   const quotable = $derived(quoteName !== undefined && variant === 'chat');
 
@@ -171,6 +184,9 @@
   let seenSize = 0;
 
   const shown = $derived(variant === 'preview' ? groups.slice(-PREVIEW_GROUPS) : groups);
+  /** How many of the last groups a chat renders; older ones are added as the user scrolls up. */
+  let limit = $state(WINDOW_GROUPS);
+  const start = $derived(variant === 'chat' ? windowStart(shown.length, limit) : 0);
   /** Messages waiting for the current turn go below the live status row. */
   const waitingFrom = $derived.by(() => {
     let i = shown.length;
@@ -222,6 +238,36 @@
     stuck = gap <= STICK_SLOP;
     if (stuck) unseen = false;
     findReading();
+    showOlderNearTop();
+  }
+
+  /** Within this many view heights of the top, older groups are added. */
+  const NEAR_TOP_VIEWS = 1.5;
+  let growing = false;
+
+  /**
+   * Adds older groups while the view is near the top of those shown, keeping the entry being
+   * read where it was. Also runs as the content changes size, for a window too short to scroll.
+   */
+  function showOlderNearTop() {
+    if (variant !== 'chat' || growing || start === 0 || !scroller) return;
+    if (scroller.scrollTop > scroller.clientHeight * NEAR_TOP_VIEWS) return;
+    growing = true;
+    limit += WINDOW_STEP;
+    void tick().then(() => {
+      growing = false;
+      if (scroller && !stuck && reading?.entry.isConnected) {
+        scroller.scrollTop = reading.entry.offsetTop - reading.offset;
+      }
+      showOlderNearTop();
+    });
+  }
+
+  /** Renders the group holding tool call `toolUseId`, if the window leaves it out. */
+  export function revealStep(toolUseId: string): Promise<void> {
+    const index = groupWithStep(shown, toolUseId);
+    if (index >= 0 && index < start) limit = limitShowing(shown.length, limit, index);
+    return tick();
   }
 
   // Content grows as text streams, folds open and markdown lays out: keep the bottom in view.
@@ -235,6 +281,7 @@
       else if (scroller && reading?.entry.isConnected) {
         scroller.scrollTop = reading.entry.offsetTop - reading.offset;
       }
+      showOlderNearTop();
     });
     observer.observe(content);
     observer.observe(scroller);
@@ -254,6 +301,12 @@
     }
     if (stuck) toBottom();
     else if (count > seenCount || size > seenSize) unseen = true;
+    if (seenCount > 0) {
+      const added = count - seenCount;
+      untrack(() => {
+        limit = limitAfterGrowth(limit, added, stuck);
+      });
+    }
     seenCount = count;
     seenSize = size;
   });
@@ -266,9 +319,13 @@
   $effect(() => {
     const id = focus;
     if (id === null || id === focused || variant !== 'chat') return;
-    if (!groups.some((g) => g.id === id)) return;
+    const index = groups.findIndex((g) => g.id === id);
+    if (index < 0) return;
     focused = id;
     flash = id;
+    untrack(() => {
+      if (index < start) limit = limitShowing(groups.length, limit, index);
+    });
     void tick().then(() => {
       const target = content?.querySelector('[data-highlighted]');
       if (!(target instanceof HTMLElement) || !scroller) return;
@@ -530,7 +587,7 @@
     data-pan-ignore={variant === 'chat' ? '' : undefined}
   >
     <div class="content" bind:this={content}>
-      {#if header && variant === 'chat'}
+      {#if header && variant === 'chat' && start === 0}
         {@render header()}
       {/if}
       {#if empty && groups.length === 0 && !live}
@@ -540,13 +597,13 @@
       {:else if groups.length === 0 && !live}
         <p class="placeholder empty">Send a message to start.</p>
       {/if}
-      {#each shown.slice(0, waitingFrom) as group (group.id)}
+      {#each shown.slice(start, Math.max(start, waitingFrom)) as group (group.id)}
         {@render item(group)}
       {/each}
       {#if live}
         <LiveStatus text={live.text} busy={live.busy} />
       {/if}
-      {#each shown.slice(waitingFrom) as group (group.id)}
+      {#each shown.slice(Math.max(start, waitingFrom)) as group (group.id)}
         {@render item(group)}
       {/each}
       {#if footer && variant === 'chat'}

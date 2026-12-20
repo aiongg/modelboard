@@ -94,6 +94,7 @@
     });
   });
   let chatEl = $state<HTMLElement>();
+  let transcript = $state<{ revealStep: (toolUseId: string) => Promise<void> }>();
   let footerEl = $state<HTMLElement>();
   let composer = $state<{
     addQuote: (quote: Quote, focus?: boolean) => boolean;
@@ -103,6 +104,7 @@
 
   /** Scrolls to a tool step, opening the folded steps that hold it first. */
   const showStep = async (toolUseId: string) => {
+    await transcript?.revealStep(toolUseId);
     if (!chatEl) return;
     const sel = (attr: string) => `[${attr}="${CSS.escape(toolUseId)}"]`;
     let step = chatEl.querySelector(sel('data-tool-use-id'));
@@ -255,6 +257,7 @@
     />
   {/if}
   <Transcript
+    bind:this={transcript}
     {groups}
     running={busy}
     {live}
