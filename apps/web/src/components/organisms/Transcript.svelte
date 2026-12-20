@@ -20,6 +20,7 @@
   import { configChangeLine } from '../../lib/core/modelLabel.ts';
   import type { WrittenItem } from '../../lib/core/boardWrites.ts';
   import type { QuoteSource } from '../../lib/core/quotes.ts';
+  import { keepUnchangedGroups } from '../../lib/core/sameGroups.ts';
   import { messageSender } from '../../lib/core/transcript.ts';
   import type {
     AttachedItem,
@@ -94,7 +95,7 @@
   }
 
   let {
-    groups,
+    groups: rebuilt,
     running,
     live,
     loading,
@@ -122,6 +123,10 @@
     task,
     quoteName,
   }: Props = $props();
+
+  let kept: readonly TranscriptGroup[] = [];
+  /** The groups, with those that did not change since the last rebuild kept as they were. */
+  const groups = $derived.by(() => (kept = keepUnchangedGroups(kept, rebuilt)));
 
   const quotable = $derived(quoteName !== undefined && variant === 'chat');
 

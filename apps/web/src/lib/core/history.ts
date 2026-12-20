@@ -253,16 +253,31 @@ export const conversationFileName = (title: string, range: ChunkRange | null): s
   return range ? `${slug}-${String(range.from)}-${String(range.to)}.md` : `${slug}.md`;
 };
 
+/**
+ * Formatters by their options, made once: `toLocale…String` builds a new one on every call, which
+ * costs about a millisecond on a phone and runs for every message of a long chat.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+const formatWith = (date: Date, options: Intl.DateTimeFormatOptions): string => {
+  const key = JSON.stringify(options);
+  let format = formatters.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(undefined, options);
+    formatters.set(key, format);
+  }
+  return format.format(date);
+};
+
 /** A short date: time today, day and month this year, else the full date. */
 export const formatHistoryDate = (ts: string | null, now: Date = new Date()): string => {
   if (ts === null) return '';
   const date = new Date(ts);
   if (Number.isNaN(date.getTime())) return '';
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    return formatWith(date, { hour: '2-digit', minute: '2-digit' });
   }
-  return date.toLocaleDateString(
-    undefined,
+  return formatWith(
+    date,
     date.getFullYear() === now.getFullYear()
       ? { day: 'numeric', month: 'short' }
       : { day: 'numeric', month: 'short', year: 'numeric' },
@@ -274,7 +289,7 @@ export const entryTime = (at: string, now: Date = new Date()): string => {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
   return date.toDateString() === now.toDateString()
-    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    ? formatWith(date, { hour: 'numeric', minute: '2-digit' })
     : formatHistoryDate(at, now);
 };
 
