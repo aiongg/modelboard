@@ -17,6 +17,7 @@ import {
   quotaKey,
   resolveAccountRef,
   sameAccount,
+  toTimestamp,
 } from '@modelboard/shared';
 import type {
   Account,
@@ -43,6 +44,8 @@ const LIMIT_HOLD_MS = 15 * 60_000;
 const FRESH_READING_MS = 2 * 60_000;
 /** A chat in one of these has a turn under way or waiting: it finishes where it is. */
 const BUSY: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'];
+/** Tasks stalled at the usage limit longer ago than this are left alone: a week has reset. */
+const STALL_LOOKBACK_MS = 8 * 24 * 3600_000;
 
 /** The message that continues a chat moved after a turn stopped at the usage limit. */
 export const continueAfterLimit = (from: string, to: string): string =>
@@ -66,8 +69,9 @@ export interface MachineAccountSource {
 
 export interface AutoAccountDeps {
   repos: {
-    agents: Pick<Repositories['agents'], 'findById'>;
+    agents: Pick<Repositories['agents'], 'findById' | 'listByTasks'>;
     projects: Pick<Repositories['projects'], 'findById'>;
+    tasks: Pick<Repositories['tasks'], 'listStalledSince'>;
   };
   settings: Pick<SettingsUseCases, 'getSettings' | 'listAccounts' | 'listQuota'>;
   autoAccount: AutoAccountUseCases;
@@ -168,17 +172,20 @@ export class AutoAccount {
    * when another one is usable the chat moves there and is told to continue.
    */
   async onTurnLimit(agentId: AgentId, resetsAt: Timestamp | null): Promise<void> {
-    if (this.#retrying.has(agentId)) return;
+    const stays = (reason: string, more: object = {}): void => {
+      this.#d.logger.info({ agentId, reason, ...more }, 'a chat at the usage limit stays');
+    };
+    if (this.#retrying.has(agentId)) return stays('a move is under way');
     const settings = await this.#d.settings.getSettings();
     if (!settings.autoAccount) return;
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent) return;
     const machineId = await this.#machineOf(agent);
-    if (machineId === undefined) return;
+    if (machineId === undefined) return stays('its computer’s accounts are not known here');
     if (machineId !== null) this.#d.machines?.forget(machineId);
     const before = await this.#snapshot(settings, machineId);
     const account = nameOf(before, agent.account);
-    if (account === null) return;
+    if (account === null) return stays('its account is not known', { account: agent.account });
     this.#limited.set(limitKey(machineId, account), {
       at: before.now,
       resetsAt: resetsAt === null ? null : Date.parse(resetsAt),
@@ -193,8 +200,22 @@ export class AutoAccount {
     const snapshot = await this.#snapshot(await this.#d.settings.getSettings(), machineId);
     await this.#keepDefault(snapshot);
     const latest = await this.#movable(agentId);
-    const move = latest && this.#moveOf(latest.agent, snapshot);
-    if (!move) return;
+    if (!latest) return stays('a turn is under way');
+    const move = this.#moveOf(latest.agent, snapshot);
+    if (!move) {
+      return stays(
+        snapshot.current === null || snapshot.current === account
+          ? 'no other account is usable'
+          : 'its account is usable again',
+        { account, current: snapshot.current, machineId },
+      );
+    }
+    await this.#continueOn(agentId, move, snapshot);
+  }
+
+  /** Moves a chat whose turn stopped at the limit and tells it to continue; once at a time. */
+  async #continueOn(agentId: AgentId, move: Move, snapshot: Snapshot): Promise<void> {
+    if (this.#retrying.has(agentId)) return;
     this.#retrying.add(agentId);
     try {
       if (!(await this.#apply(agentId, move, snapshot))) return;
@@ -206,6 +227,48 @@ export class AutoAccount {
       });
     } finally {
       this.#retrying.delete(agentId);
+    }
+  }
+
+  /**
+   * Idle sessions of open tasks whose last turn stopped at the usage limit (`Task.stall`) and
+   * whose account is still full move to the current account and continue, so a session the
+   * limit stop missed does not wait for the reset. The stall's reset time marks the account
+   * limited, as a host that restarted since has forgotten it.
+   */
+  async #continueStalled(settings: Settings): Promise<void> {
+    const now = Date.parse(this.#d.clock.now());
+    const since = toTimestamp(new Date(now - STALL_LOOKBACK_MS));
+    const tasks = (await this.#d.repos.tasks.listStalledSince(since)).filter(
+      (t) => t.stall?.reason === 'usage_limit',
+    );
+    if (tasks.length === 0) return;
+    const sessions = await this.#d.repos.agents.listByTasks(tasks.map((t) => t.id));
+    const snapshots = new Map<MachineId | null, Snapshot | undefined>();
+    for (const task of tasks) {
+      const session = sessions.filter((a) => a.taskId === task.id && a.closedAt === null).at(-1);
+      if (!session || BUSY.includes(session.status) || this.#retrying.has(session.id)) continue;
+      const machineId = await this.#machineOf(session);
+      if (machineId === undefined) continue;
+      // A machine that can't be reached is tried again at the next check.
+      let snapshot = snapshots.has(machineId)
+        ? snapshots.get(machineId)
+        : await this.#snapshot(settings, machineId).catch(() => undefined);
+      snapshots.set(machineId, snapshot);
+      if (!snapshot) continue;
+      const account = nameOf(snapshot, session.account);
+      const resetsAt = task.stall?.resetsAt ? Date.parse(task.stall.resetsAt) : null;
+      if (account !== null && resetsAt !== null && resetsAt > now) {
+        const key = limitKey(machineId, account);
+        if (!this.#limited.has(key)) {
+          this.#limited.set(key, { at: now, resetsAt });
+          snapshot = await this.#snapshot(settings, machineId);
+          snapshots.set(machineId, snapshot);
+          await this.#keepDefault(snapshot);
+        }
+      }
+      const move = this.#moveOf(session, snapshot);
+      if (move) await this.#continueOn(session.id, move, snapshot);
     }
   }
 
@@ -241,6 +304,11 @@ export class AutoAccount {
           } catch (err) {
             this.#d.logger.warn({ err, machineId }, 'checking the automatic account failed');
           }
+        }
+        try {
+          await this.#continueStalled(await this.#d.settings.getSettings());
+        } catch (err) {
+          this.#d.logger.warn({ err }, 'continuing chats stalled at the usage limit failed');
         }
       })
       .catch((err: unknown) => {

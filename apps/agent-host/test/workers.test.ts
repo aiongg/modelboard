@@ -779,6 +779,7 @@ describe('automatic account', () => {
     const auto = new AutoAccount({
       repos: {
         agents: t.repos.agents,
+        tasks: t.repos.tasks,
         projects: {
           findById: async (id) => {
             const project = await t.repos.projects.findById(id);
@@ -1040,6 +1041,66 @@ describe('automatic account', () => {
     await failAtLimit(a, 3);
     expect((await a.agentNow()).account).toBe('d');
     expect(a.t.runtime.sessions.flatMap((x) => x.sent)).toHaveLength(3);
+    await a.done();
+  });
+
+  it('continues a turn the session started by itself that stopped at the usage limit', async () => {
+    const a = await autoSetup({ a: 50, c: 10, d: 10 });
+    await a.send('hi');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[0]?.sent).toHaveLength(1);
+    });
+    a.t.runtime.sessions[0]?.endTurn();
+    await vi.waitFor(async () => {
+      expect((await a.agentNow()).status).toBe('idle');
+    });
+    // A background task's notice wakes the session, and that turn hits the limit.
+    a.t.runtime.sessions[0]?.emit(
+      { type: 'busy', busy: true },
+      { type: 'limit', resetsAt: null },
+      { type: 'turn_end', entry: turnResult(true) },
+      { type: 'busy', busy: false },
+    );
+    await vi.waitFor(() => {
+      expect(a.limits).toHaveLength(1);
+    });
+    await a.limits[0];
+    expect((await a.agentNow()).account).toBe('c');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(
+        continued('a@example.test', 'c@example.test'),
+      );
+    });
+    await a.done();
+  });
+
+  it('continues an idle task session stalled at the usage limit once its account is full', async () => {
+    const a = await autoSetup({ a: 50, c: 10 });
+    const { task } = await a.t.useCases.tasks.createTask(
+      a.t.agent.projectId,
+      { id: newTaskId(), title: 'Fix the parser' },
+      'owner',
+    );
+    const stall = { reason: 'usage_limit', at: inHours(0), detail: null, resetsAt: inHours(24) };
+    await db
+      .updateTable('agents')
+      .set({ task_id: task.id })
+      .where('id', '=', a.t.agent.id)
+      .execute();
+    await db
+      .updateTable('tasks')
+      .set({ stall: JSON.stringify(stall) })
+      .where('id', '=', task.id)
+      .execute();
+    // The host restarted since the limit: only the stall says a is limited.
+    a.auto.start();
+    await a.auto.close();
+    expect((await a.agentNow()).account).toBe('c');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[0]?.sent[0]).toMatch(
+        continued('a@example.test', 'c@example.test'),
+      );
+    });
     await a.done();
   });
 
