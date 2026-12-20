@@ -7,7 +7,7 @@ import type {
   TaskSessionUseCases,
   TaskUseCases,
 } from '@modelboard/core';
-import { newAgentId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
+import { API_ERROR_STATUS, newAgentId, newMessageId, TASK_TOOL_NAMES } from '@modelboard/shared';
 import type {
   AccountRef,
   Agent,
@@ -21,6 +21,7 @@ import type {
   Task,
   TaskId,
 } from '@modelboard/shared';
+import { LinkError } from '../link/http.ts';
 import type { PeerDirectory } from './peer.ts';
 
 /**
@@ -96,7 +97,7 @@ export const startTaskSession = async (
       return started.agent;
     } catch (err) {
       const wait = START_RETRY_MS[attempt];
-      if (wait === undefined) throw err;
+      if (wait === undefined || isRefusal(err)) throw err;
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }
@@ -104,6 +105,13 @@ export const startTaskSession = async (
 
 /** Waits before sending a new session's packet again. */
 const START_RETRY_MS = [200, 1_000, 5_000] as const;
+
+/** The worker refused the message itself (a 4xx other than 409 and 429): sending it again fails too. */
+const isRefusal = (err: unknown): boolean => {
+  if (!(err instanceof LinkError)) return false;
+  const status = API_ERROR_STATUS[err.code];
+  return status >= 400 && status < 500 && status !== 409 && status !== 429;
+};
 
 export interface CardPost {
   kind: ItemKind;

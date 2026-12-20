@@ -209,9 +209,9 @@ const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
 });
 
 /**
- * The task packet as Markdown. For a new session it adds the answers and messages since the
- * previous session started (the one it continues, by `handoffFrom`), the last handoff (that
- * one's), and `note`.
+ * The task packet as Markdown, with the last handoff (for a new session, that of the session it
+ * continues, by `handoffFrom`). For a new session it adds the answers and messages since the
+ * previous session started, and `note`.
  */
 export const taskPacket = async (
   repos: Repositories,
@@ -230,7 +230,8 @@ export const taskPacket = async (
       repos.tasks.listChildren([id]),
       repos.taskDependencies.listByTasks([id]),
       repos.agents.listByTasks([id]),
-      forNewSession ? repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE) : Promise.resolve([]),
+      // Also for task_get: the latest handoff is a journal line.
+      repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
       repos.taskCatchups.find(id),
     ],
   );
@@ -300,6 +301,7 @@ export const taskPacket = async (
       task,
       key: taskKey(keys.get(task.projectId) ?? '?', task),
       brief: brief?.kind === 'note' ? brief.data.text : null,
+      briefId: brief?.id ?? null,
       briefAuthor: brief?.sourceSessionId ?? null,
       parent: parent ? refOf(keys, parent) : null,
       requester: requester ? refOf(keys, requester) : null,
@@ -310,7 +312,13 @@ export const taskPacket = async (
         const t = byId.get(d.dependsOnId);
         return t ? [refOf(keys, t)] : [];
       }),
-      since: previous ? { answers: asks.filter((a) => after(a.answeredAt)), messages } : null,
+      since: previous
+        ? {
+            answers: asks.filter((a) => after(a.answeredAt)),
+            messages,
+            previousSession: previous.id,
+          }
+        : null,
       handoff: handoffLine
         ? {
             ...HandoffData.parse(handoffLine.payload),
