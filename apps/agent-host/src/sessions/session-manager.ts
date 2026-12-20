@@ -291,8 +291,13 @@ class AgentState {
   unprompted = false;
   /** The live session's protocol bookkeeping when the agent is a session on a task. */
   protocol: TurnProtocol | null = null;
-  /** The usage limit stopped a request of the loop's running turn; `resetsAt` when known. */
+  /** The usage limit stopped a request of the running turn; `resetsAt` when known. */
   limitHit: { resetsAt: Timestamp | null } | null = null;
+  /**
+   * A turn the session started by itself failed at the usage limit: the host hears it
+   * (`turnLimit`) once the agent is idle, as it moves only chats between turns.
+   */
+  unpromptedLimit: { resetsAt: Timestamp | null } | null = null;
   /**
    * After a turn failed at the usage limit, queued messages wait for the host to move the chat
    * (a config reload) or for `LIMIT_HOLD_MS`, rather than fail on the same account.
@@ -1021,6 +1026,7 @@ export class SessionManager {
         state.turns++;
         state.unprompted = false;
         state.limitHit = null;
+        state.unpromptedLimit = null;
         // The turn of a message that changed the model or effort runs on the new ones.
         const config = state.pending[0]?.config;
         if (config) await this.#applyConfig(agentId, state, config);
@@ -1241,10 +1247,27 @@ export class SessionManager {
   #endUnprompted(agentId: AgentId, state: AgentState): void {
     if (!state.unprompted) return;
     state.unprompted = false;
-    this.#d.records.setStatus(agentId, 'idle').catch((err: unknown) => {
-      this.#d.logger.error({ err, agentId }, 'recording the end of a turn failed');
-    });
+    const limit = state.unpromptedLimit;
+    state.unpromptedLimit = null;
+    this.#d.records
+      .setStatus(agentId, 'idle')
+      .then(() => {
+        if (limit) this.#d.turnLimit?.(agentId, limit.resetsAt);
+      })
+      .catch((err: unknown) => {
+        this.#d.logger.error({ err, agentId }, 'recording the end of a turn failed');
+      });
     this.#afterIdle(agentId, state);
+  }
+
+  /** A turn the session started by itself ended; at the usage limit, the host is told when idle. */
+  #noteUnpromptedLimit(state: AgentState, result: TurnResultContent): void {
+    const limit = state.limitHit;
+    state.limitHit = null;
+    if (!state.unprompted || !result.isError || state.interrupted || !this.#d.turnLimit) return;
+    if (limit === null && !USAGE_LIMIT_TEXT.test(result.error ?? '')) return;
+    this.#holdAfterLimit(state);
+    state.unpromptedLimit = { resetsAt: limit?.resetsAt ?? null };
   }
 
   /** Records the result of a turn the session started by itself; the turn ends when it is idle. */
@@ -1654,6 +1677,7 @@ export class SessionManager {
             error: isError && !state.interrupted ? (error ?? 'The turn failed') : null,
             interrupted: state.interrupted,
           });
+          if (!sent) this.#noteUnpromptedLimit(state, output.entry);
         }
         void records
           .writeMark(agentId, result)
