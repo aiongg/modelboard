@@ -171,9 +171,14 @@
 
   /**
    * Fields grow with their text. Alone, CSS caps the field at about eight lines, then it
-   * scrolls; between quotes, the parts' box scrolls instead.
+   * scrolls; between quotes, the parts' box scrolls instead. Where CSS sizes the field to its
+   * text, script stays out: measuring here lays out the whole page, transcript included, on
+   * every keystroke.
    */
+  const sizedByCss = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+
   function fit() {
+    if (sizedByCss) return;
     for (const each of fields.slice(0, parsed.texts.length)) {
       if (!each) continue;
       each.style.height = 'auto';
@@ -651,6 +656,7 @@
   }
 
   .field {
+    field-sizing: content;
     min-width: 0;
     /* About eight lines, then the field scrolls; down to two when there is no room for more. */
     min-height: calc(2lh + var(--space-2) + var(--space-1));

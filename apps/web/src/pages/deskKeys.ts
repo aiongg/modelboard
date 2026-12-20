@@ -27,9 +27,11 @@ export interface DeskKeyDeps {
 export const deskKeydown = (deps: DeskKeyDeps): ((event: KeyboardEvent) => void) => {
   const { router, bindings, mac } = deps;
   return (event: KeyboardEvent) => {
-    if (event.defaultPrevented || isOverlayOpen() || isOverlayRoute(router.route)) return;
+    if (event.defaultPrevented || isOverlayRoute(router.route)) return;
     const typing = isEditableTarget(event.target);
     const id = matchShortcut(event, { typing, mac }, bindings);
+    // Looking for an overlay searches the whole page, so only a shortcut pays for it.
+    if (id === null || isOverlayOpen()) return;
     let handled = false;
     switch (id) {
       case 'omniSearch':
