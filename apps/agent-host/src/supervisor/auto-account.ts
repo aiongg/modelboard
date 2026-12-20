@@ -175,17 +175,26 @@ export class AutoAccount {
     const stays = (reason: string, more: object = {}): void => {
       this.#d.logger.info({ agentId, reason, ...more }, 'a chat at the usage limit stays');
     };
-    if (this.#retrying.has(agentId)) return stays('a move is under way');
+    if (this.#retrying.has(agentId)) {
+      stays('a move is under way');
+      return;
+    }
     const settings = await this.#d.settings.getSettings();
     if (!settings.autoAccount) return;
     const agent = await this.#d.repos.agents.findById(agentId);
     if (!agent) return;
     const machineId = await this.#machineOf(agent);
-    if (machineId === undefined) return stays('its computer’s accounts are not known here');
+    if (machineId === undefined) {
+      stays('its computer’s accounts are not known here');
+      return;
+    }
     if (machineId !== null) this.#d.machines?.forget(machineId);
     const before = await this.#snapshot(settings, machineId);
     const account = nameOf(before, agent.account);
-    if (account === null) return stays('its account is not known', { account: agent.account });
+    if (account === null) {
+      stays('its account is not known', { account: agent.account });
+      return;
+    }
     this.#limited.set(limitKey(machineId, account), {
       at: before.now,
       resetsAt: resetsAt === null ? null : Date.parse(resetsAt),
@@ -200,15 +209,19 @@ export class AutoAccount {
     const snapshot = await this.#snapshot(await this.#d.settings.getSettings(), machineId);
     await this.#keepDefault(snapshot);
     const latest = await this.#movable(agentId);
-    if (!latest) return stays('a turn is under way');
+    if (!latest) {
+      stays('a turn is under way');
+      return;
+    }
     const move = this.#moveOf(latest.agent, snapshot);
     if (!move) {
-      return stays(
+      stays(
         snapshot.current === null || snapshot.current === account
           ? 'no other account is usable'
           : 'its account is usable again',
         { account, current: snapshot.current, machineId },
       );
+      return;
     }
     await this.#continueOn(agentId, move, snapshot);
   }
