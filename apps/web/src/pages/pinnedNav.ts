@@ -72,11 +72,12 @@ export class PinnedNav {
   /** The page's window `keydown` listener: Alt+arrows move to the neighbouring pinned item. */
   keydown(ref: () => BoardSlotRef | null, bindings: Bindings, mac: boolean) {
     return (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || isOverlayOpen() || isOverlayRoute(this.#router.route)) return;
+      if (event.defaultPrevented || isOverlayRoute(this.#router.route)) return;
       const id = matchShortcut(event, { typing: isEditableTarget(event.target), mac }, bindings);
       const direction = id === null ? undefined : DIRECTIONS[id];
       const current = ref();
-      if (direction === undefined || current === null) return;
+      // Looking for an overlay searches the whole page, so only a shortcut pays for it.
+      if (direction === undefined || current === null || isOverlayOpen()) return;
       const from = this.#slots.slotOf(current);
       if (from === null) return;
       event.preventDefault();
