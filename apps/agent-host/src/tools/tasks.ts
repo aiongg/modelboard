@@ -206,7 +206,7 @@ export const TASK_SPECS = {
     alwaysLoad: true,
     description:
       'Close your task. On a sub-task, close it yourself when its work is done. Close a ' +
-      'top-level task only when the owner asks you to in the chat; many run for a long time. ' +
+      'top-level task only when the owner asks you to. ' +
       'done needs evidence: state it in `summary` (commits, commands and their results), and list ' +
       'resource ids in `evidence` only for resources the owner should see; every sub-task must be closed; dropped needs the reason ' +
       'in `summary`. A task the owner reviews goes to Review instead.',
@@ -248,15 +248,12 @@ export const TASK_SPECS = {
     alwaysLoad: true,
     description:
       `Create 1 to ${String(TASK_CREATE_MAX)} tasks, by default sub-tasks of yours, and ` +
-      'optionally start a session on each. A sub-task is part of your task, related to it, ' +
-      'or needed to finish it, and is a unit of work worth tracking on its own: each part of ' +
-      'work with several parts or steps. A one-off job (exploring code, running a build, a ' +
-      'small fix) is a sub-agent, not a sub-task. Make a top-level task (`parentId: null`) only when the owner asks for ' +
-      'a separate task. From a chat, `adopt: true` makes one task and moves this chat into it ' +
-      'as its session. Returns their ids and keys.',
+      'optionally start a session on each. Make a top-level task (`parentId: null`) only when ' +
+      'the owner asks for a separate task. From a chat, `adopt: true` makes one task and moves ' +
+      'this chat into it as its session. Returns their ids and keys.',
     inputShape: {
       tasks: z.array(NewTask).min(1).max(TASK_CREATE_MAX),
-      adopt: z.boolean().optional().describe('Chats only: this chat becomes the task’s session'),
+      adopt: z.boolean().optional().describe('Chats only'),
     },
   },
   update: {
@@ -312,8 +309,7 @@ export const TASK_SPECS = {
       'sub-task writing to its requester, the chat that created it), else the task’s newest ' +
       'open chat. A task below yours, at any depth, or one you requested gets a session started ' +
       'if it has none. A running session takes the message in at its next step, so use it to ' +
-      'steer such a task. The ' +
-      'same limits as agent_send apply; do not keep a back-and-forth going.',
+      'steer such a task. Same limits as agent_send.',
     inputShape: {
       taskId: TaskIdOrKey.describe('Task id or key (e.g. AT-20)'),
       text: z.string().trim().min(1).max(MESSAGE_TEXT_MAX),

@@ -33,6 +33,9 @@ export const PEER_TOOL_NAMES = {
 /** Relays a message the owner typed to another agent or task, verified by the agent host. */
 export const OWNER_QUOTE_TOOL = 'owner_quote_send';
 
+/** Returns how-to text on working with the board; the worker answers it itself. */
+export const GUIDE_TOOL = 'guide';
+
 /** The note a relayed owner message carries when the relaying agent gave none. */
 export const OWNER_QUOTE_NO_NOTE = 'Relaying the owner’s message.';
 
