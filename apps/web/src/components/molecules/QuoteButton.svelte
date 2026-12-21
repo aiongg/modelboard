@@ -2,6 +2,7 @@
   import QuoteIcon from '@lucide/svelte/icons/quote';
   import { MediaQuery } from 'svelte/reactivity';
   import { selectedQuote, type SelectedQuote } from '../../lib/actions/quoteSelection.ts';
+  import { quoteButtonTop } from '../../lib/core/quotePlacement.ts';
   import type { Quote } from '../../lib/core/quotes.ts';
   import Icon from '../atoms/Icon.svelte';
 
@@ -21,6 +22,8 @@
   const HEIGHT = 36;
   const HALF_WIDTH = 50;
   const EDGE = 8;
+  /** How long the selection must stay unchanged before a keyboard or touch selection counts as made. */
+  const SETTLE_MS = 400;
 
   let selected = $state<SelectedQuote | null>(null);
   /**
@@ -34,18 +37,77 @@
     selected = root ? selectedQuote(root) : null;
   }
 
+  // A press (mouse or pen button, or a finger) is making or adjusting a selection.
+  let pressed = false;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function settle() {
+    clearTimeout(settleTimer);
+    settleTimer = undefined;
+    update();
+  }
+
+  /** Shows the button once selection changes have stopped, and no press is down. */
+  function arm() {
+    clearTimeout(settleTimer);
+    settleTimer = undefined;
+    if (pressed) return;
+    settleTimer = setTimeout(settle, SETTLE_MS);
+  }
+
+  function onSelectionChange() {
+    // A handle or mouse drag moves the selection; the button waits for it to end.
+    if (!held) selected = null;
+    arm();
+  }
+
+  const onButton = (event: Event) =>
+    event.target instanceof Element && event.target.closest('[data-quote-button]') !== null;
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.pointerType === 'touch' || onButton(event)) return;
+    pressed = true;
+    clearTimeout(settleTimer);
+  }
+
+  function onPointerEnd(event: PointerEvent) {
+    if (event.pointerType === 'touch' || !pressed) return;
+    pressed = false;
+    // The selection is final on release; the click that follows may still clear it.
+    settle();
+  }
+
+  function onTouch(event: TouchEvent) {
+    if (onButton(event)) return;
+    pressed = event.touches.length > 0;
+    if (pressed) clearTimeout(settleTimer);
+    else arm();
+  }
+
+  $effect(() => () => clearTimeout(settleTimer));
+
   const position = $derived.by(() => {
     if (!shown || !root) return null;
     const { rect, bounds } = shown;
     const area = root.getBoundingClientRect();
     const bottom = Math.min(area.bottom, floor?.getBoundingClientRect().top ?? area.bottom);
     if (rect.bottom < area.top || rect.top > bottom) return null;
-    const top = Math.min(rect.bottom + gap, bottom - HEIGHT - EDGE);
     const centre = bounds.left + bounds.width / 2;
     const left = Math.min(
       Math.max(centre, area.left + HALF_WIDTH + EDGE),
       area.right - HALF_WIDTH - EDGE,
     );
+    const top = quoteButtonTop({
+      rects: shown.rects,
+      bounds,
+      top: area.top,
+      floor: bottom,
+      gap,
+      height: HEIGHT,
+      edge: EDGE,
+      left: left - HALF_WIDTH,
+      right: left + HALF_WIDTH,
+    });
     return { top, left };
   });
 
@@ -71,7 +133,15 @@
   }
 </script>
 
-<svelte:document onselectionchange={update} />
+<svelte:document
+  onselectionchange={onSelectionChange}
+  onpointerdowncapture={onPointerDown}
+  onpointerupcapture={onPointerEnd}
+  onpointercancelcapture={onPointerEnd}
+  ontouchstartcapture={onTouch}
+  ontouchendcapture={onTouch}
+  ontouchcancelcapture={onTouch}
+/>
 
 {#if position}
   <button
