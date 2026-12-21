@@ -11,8 +11,8 @@ const line = (top: number, left = 20, right = 300): Box => ({
 const placement = (rects: Box[]): QuotePlacement => ({
   rects,
   bounds: {
-    top: rects[0]!.top,
-    bottom: rects.at(-1)!.bottom,
+    top: Math.min(...rects.map((r) => r.top)),
+    bottom: Math.max(...rects.map((r) => r.bottom)),
     left: Math.min(...rects.map((r) => r.left)),
     right: Math.max(...rects.map((r) => r.right)),
   },

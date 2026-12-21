@@ -84,7 +84,9 @@
     else arm();
   }
 
-  $effect(() => () => clearTimeout(settleTimer));
+  $effect(() => () => {
+    clearTimeout(settleTimer);
+  });
 
   const position = $derived.by(() => {
     if (!shown || !root) return null;
