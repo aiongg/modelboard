@@ -4,6 +4,12 @@ A board for working with several Claude agents at once. Work is organised as tas
 
 It is a single-user app that runs agents on your own machine, with your own Claude login and file access. Keep it on a private network.
 
+## Working with agents
+
+- Ask for sub-tasks in plain words: "split this into sub-tasks", or "do the API first, then the button". The agent writes their briefs, starts them and checks the results.
+- When an agent needs a decision or approval, answer in the chat that asked. If it asked for another task, it passes your message on in your own words, and the other agent sees that they are yours.
+- What waits on you is at the top of each task's panel, under Needs you.
+
 ## Requirements
 
 - Linux with systemd user services, or macOS (headless, see below)

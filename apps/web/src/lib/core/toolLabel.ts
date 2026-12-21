@@ -39,6 +39,7 @@ const HOST_LABELS: Record<string, string> = {
   agent_read: 'Read agent',
   agent_send: 'Message agent',
   open_agents: 'Open agents',
+  guide: 'Read guide',
 };
 
 const spaced = (text: string): string => text.replaceAll('_', ' ');

@@ -20,12 +20,32 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { noPeers, noRunConfig } from './fakes.ts';
 import { forwardedHostTools, hostTools } from '../src/tools/index.ts';
 import { LEGACY_TOOL_NAMES } from '../src/tools/legacy.ts';
+import { GUIDE_TOPICS } from '../src/tools/guide.ts';
 import { RETIRED_TASK_TOOLS } from '../src/tools/tasks.ts';
 
 const db = createDatabase({ dialect: 'sqlite', path: ':memory:' }).db;
 
 afterEach(async () => {
   await db.destroy();
+});
+
+describe('guide', () => {
+  it('has text for each topic its description names, and mentions only offered tools', async () => {
+    const offered = forwardedHostTools(() => Promise.reject(new Error('asked the host')));
+    const names = new Set(offered.map((t) => t.name));
+    const guide = offered.find((t) => t.name === 'guide');
+    const named = [...(guide?.description ?? '').matchAll(/`([\w-]+)`/g)].map((m) => m[1]);
+    expect(named).toEqual(Object.keys(GUIDE_TOPICS));
+    for (const topic of named) {
+      const { text = '', isError } = (await guide?.handler({ topic })) ?? {};
+      expect(isError).toBeUndefined();
+      const calls = [...text.matchAll(/\b([a-z_]+)\(\{/g)].map((m) => m[1] ?? '');
+      const snake = [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map((m) => m[0]);
+      const mentioned = [...calls, ...snake].filter((n) => n !== 'when_ready');
+      expect(mentioned.length).toBeGreaterThan(0);
+      expect(mentioned.filter((n) => !names.has(n))).toEqual([]);
+    }
+  });
 });
 
 describe('resource tools', () => {
@@ -75,8 +95,8 @@ describe('resource tools', () => {
     let tools = toolsFor();
     const forwarded = forwardedHostTools(() => Promise.resolve({ text: '' }));
     // The host still runs retired tools for workers on earlier releases; workers no longer offer
-    // them.
-    expect(forwarded.map((t) => [t.name, t.description])).toEqual(
+    // them. A worker answers `guide` itself.
+    expect(forwarded.filter((t) => t.name !== 'guide').map((t) => [t.name, t.description])).toEqual(
       tools
         .filter((t) => !LEGACY_TOOL_NAMES.has(t.name) && !RETIRED_TASK_TOOLS.has(t.name))
         .map((t) => [t.name, t.description]),

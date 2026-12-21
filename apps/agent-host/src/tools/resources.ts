@@ -140,13 +140,12 @@ export const RESOURCE_SPECS = {
     alwaysLoad: true,
     description:
       'Add a resource to your task (in a chat, to the project’s "Notes" to-do): something ' +
-      'the owner should see or keep (note, finding, test result, diff, image, mockup, link, file…), shown in ' +
-      'the task’s Resources. Working material for yourself or other agents goes in `.thoughts/` files, not here. Change a note you keep with ' +
-      `${RESOURCE_TOOL_NAMES.update} rather than adding a new one. A long document (report, research, spec) ` +
-      "goes in a file in the project's `.thoughts/` folder, added as a file resource, not as a " +
-      'note; so does any other file you wrote that the owner should see. `supersedes` ' +
+      'the owner should see or keep (note, finding, test result, diff, image, mockup, link, ' +
+      'file…), shown in the task’s Resources. Change a note you keep with ' +
+      `${RESOURCE_TOOL_NAMES.update} rather than adding a new one. ` +
+      '`supersedes` ' +
       'replaces an older resource of the same task with this newer version. ' +
-      `Data by kind: ${createDocsFor(postable)}. Returns the resourceId, version and taskId.`,
+      `Data by kind: ${createDocsFor(postable)}.`,
     inputShape: {
       kind: z.enum(creatable.filter(postable) as [ItemKind, ...ItemKind[]]),
       data: z.record(z.string(), z.unknown()).describe('Fields for the kind, as listed above'),
