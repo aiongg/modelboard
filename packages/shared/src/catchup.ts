@@ -8,7 +8,7 @@ export const CATCHUP_TEXT_MAX = 20_000;
 export const CatchupText = z.string().max(CATCHUP_TEXT_MAX);
 
 /** The model that rewrites a catch-up. Sonnet only: a cheaper reader lost facts (MD-70). */
-export const CATCHUP_MODEL = 'claude-sonnet-5-5';
+export const CATCHUP_MODEL = 'claude-sonnet-5-6';
 
 /**
  * A task's catch-up: the curated text at the top of its right panel, what the owner should know
