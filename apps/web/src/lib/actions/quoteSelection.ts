@@ -15,6 +15,8 @@ export interface SelectedQuote {
   readonly quote: Quote;
   /** The selection's last line box, which the Quote button sits under. */
   readonly rect: DOMRect;
+  /** Every line box of the selection, which the button must not cover. */
+  readonly rects: readonly DOMRect[];
   /** The whole selection's box, which the button centres on. */
   readonly bounds: DOMRect;
 }
@@ -41,7 +43,7 @@ export const selectedQuote = (root: Element): SelectedQuote | null => {
   if (text === '') return null;
   const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
   const bounds = range.getBoundingClientRect();
-  return { quote: { source, text }, rect: rects.at(-1) ?? bounds, bounds };
+  return { quote: { source, text }, rect: rects.at(-1) ?? bounds, rects, bounds };
 };
 
 /** Presses the Quote button shown for the page's selection; false when none shows. */
