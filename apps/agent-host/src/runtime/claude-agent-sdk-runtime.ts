@@ -267,6 +267,7 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
             input: toolInput,
             title: opts.title ?? null,
             reason: opts.decisionReason ?? null,
+            askRule: opts.matchedAskRule !== undefined,
             toolUseId: opts.toolUseID,
             subagentId: opts.agentID ?? null,
             signal: opts.signal,

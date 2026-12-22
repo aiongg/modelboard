@@ -84,6 +84,8 @@ export interface PermissionAsk {
   /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
   title: string | null;
   reason: string | null;
+  /** The user's own `ask` permission rule wants this prompt. */
+  askRule?: boolean;
   /** The tool call asking; its entry id when it runs in the main conversation. */
   toolUseId: string | null;
   /** Set when the call comes from inside a subagent. */
