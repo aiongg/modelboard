@@ -4,7 +4,10 @@
     ListMachinesResponse,
     MachineMovePreview,
     MachineSummary,
+    Settings,
+    UpdateSettingsPatch,
   } from '@modelboard/shared';
+  import { DEFAULT_MAX_RUNNING_AGENTS } from '@modelboard/shared';
   import { copyText } from '../../lib/actions/copyText.ts';
   import { moveCounts, moveJoins, moveStatus } from '../../lib/core/machineMove.ts';
   import { releaseText, releaseWarning, updateText } from '../../lib/core/machineRelease.ts';
@@ -12,9 +15,13 @@
   import Button from '../atoms/Button.svelte';
   import Dialog from '../atoms/Dialog.svelte';
   import StatusDot from '../atoms/StatusDot.svelte';
+  import AgentLimitField from '../molecules/AgentLimitField.svelte';
 
   interface Props {
     machines: readonly MachineSummary[];
+    /** This board's settings, which hold the limits; null until they are read. */
+    settings: Settings | null;
+    onChange: (patch: UpdateSettingsPatch) => void;
     /** The release this board, the hub, runs; null until the list is read. */
     hub: NonNullable<ListMachinesResponse['hub']> | null;
     /** The list has been read at least once. */
@@ -50,6 +57,8 @@
 
   let {
     machines,
+    settings,
+    onChange,
     hub,
     loaded,
     listedAt,
@@ -160,6 +169,25 @@
 </script>
 
 <div class="settings">
+  <h3 class="subtitle">This computer</h3>
+  {#if hub}
+    <p class="hint">This board runs {releaseText(hub.release, hub.releaseTime, listedAt)}.</p>
+  {/if}
+  {#if settings}
+    <AgentLimitField
+      id="agent-limit-here"
+      computer="this computer"
+      value={settings.maxRunningAgents ?? hub?.defaultMaxRunningAgents ?? null}
+      onChange={(limit: number | null) => {
+        onChange({ maxRunningAgents: limit });
+      }}
+    />
+    <p class="hint">
+      Agents working at once; more wait their turn. Idle chats don't count. Empty the field for the
+      default.
+    </p>
+  {/if}
+
   <h3 class="subtitle">Connected computers</h3>
   <p class="intro">
     A computer connected here can be controlled from this board: it can start agents and run
@@ -170,9 +198,6 @@
     same here only when you allow it for that computer.
   </p>
 
-  {#if hub}
-    <p class="hint">This board runs {releaseText(hub.release, hub.releaseTime, listedAt)}.</p>
-  {/if}
   {#if !loaded}
     <p class="hint">Reading the list of machines…</p>
   {:else if machines.length === 0}
@@ -246,6 +271,20 @@
                   Move {machine.name}'s data here
                 </Button>
               </div>
+            {/if}
+            {#if machine.mode === 'instance'}
+              <span class="meta">
+                Its limit on simultaneous agents is set in Modelboard on that computer.
+              </span>
+            {:else if settings}
+              <AgentLimitField
+                id={`agent-limit-${machine.id}`}
+                computer={machine.name}
+                value={settings.machineMaxRunningAgents[machine.id] ?? DEFAULT_MAX_RUNNING_AGENTS}
+                onChange={(limit: number | null) => {
+                  onChange({ machineMaxRunningAgents: { [machine.id]: limit } });
+                }}
+              />
             {/if}
             <label class="check">
               <input

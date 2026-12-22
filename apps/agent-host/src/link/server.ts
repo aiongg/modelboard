@@ -57,6 +57,8 @@ export interface LinkCommands {
 
 export interface LinkServerDeps {
   commands: LinkCommands;
+  /** The host's `MAX_RUNNING_AGENTS`. */
+  defaultMaxRunningAgents?: number;
   models: () => Promise<ModelOption[]>;
   transcriptRetention: () => Promise<TranscriptRetention[]>;
   slashCommands: (cwd: string, account: string | null) => Promise<SlashCommand[]>;
@@ -72,7 +74,7 @@ export interface LinkServerDeps {
   forkTranscript: (agentId: AgentId) => Promise<void>;
   /** Rewinds a chat to one of the owner's messages (`internalPaths.agentRewind`). */
   rewind: (agentId: AgentId, input: RewindAgentInput) => Promise<Agent>;
-  /** A task event the api's own writes produced (`internalPaths.taskEvents`). */
+  /** An event the api's own writes produced (`internalPaths.taskEvents`). */
   taskEvent?: (event: HostEvent) => void;
   /**
    * Restarts this host (`internalPaths.restart`), called after the 202 went out; absent when it
@@ -158,7 +160,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
       return;
     }
     if (method === 'GET' && path === '/internal/health') {
-      const body: InternalHealthResponse = { status: 'ok' };
+      const { defaultMaxRunningAgents } = deps;
+      const body: InternalHealthResponse = {
+        status: 'ok',
+        ...(defaultMaxRunningAgents !== undefined && { defaultMaxRunningAgents }),
+      };
       sendJson(res, 200, body);
       return;
     }

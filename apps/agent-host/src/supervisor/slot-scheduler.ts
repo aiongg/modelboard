@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { AgentId } from '@modelboard/shared';
+import { DEFAULT_MAX_RUNNING_AGENTS, type AgentId } from '@modelboard/shared';
 import type { Logger } from 'pino';
 
 /** Free memory of the machine, for admitting turns. */
@@ -21,7 +21,7 @@ export class ProcMeminfoProbe implements MemoryProbe {
 }
 
 export interface SlotSchedulerOptions {
-  /** MAX_RUNNING_AGENTS. */
+  /** Turns that may run at once, until `setMaxRunning`. */
   maxRunning: number;
   /** MIN_FREE_MEMORY: a turn starts only while at least this much memory is available. */
   minFreeBytes: number;
@@ -46,10 +46,21 @@ export class SlotScheduler {
   readonly #o: Required<SlotSchedulerOptions>;
   readonly #held = new Set<AgentId>();
   readonly #queue: Waiter[] = [];
+  #maxRunning: number;
   #timer: NodeJS.Timeout | null = null;
 
   constructor(options: SlotSchedulerOptions) {
     this.#o = { recheckMs: 5_000, ...options };
+    this.#maxRunning = options.maxRunning;
+  }
+
+  /**
+   * Changes the limit: a higher one admits waiting turns at once; a lower one leaves running turns
+   * alone and holds new ones until fewer run.
+   */
+  setMaxRunning(maxRunning: number): void {
+    this.#maxRunning = maxRunning;
+    this.#pump();
   }
 
   get running(): number {
@@ -58,7 +69,7 @@ export class SlotScheduler {
 
   /** No turn waits and a slot is free (memory aside). */
   get free(): boolean {
-    return this.#queue.length === 0 && this.#held.size < this.#o.maxRunning;
+    return this.#queue.length === 0 && this.#held.size < this.#maxRunning;
   }
 
   get queued(): AgentId[] {
@@ -102,8 +113,8 @@ export class SlotScheduler {
   }
 
   #pump(): void {
-    const { maxRunning, minFreeBytes, probe, logger } = this.#o;
-    while (this.#queue.length > 0 && this.#held.size < maxRunning) {
+    const { minFreeBytes, probe, logger } = this.#o;
+    while (this.#queue.length > 0 && this.#held.size < this.#maxRunning) {
       const head = this.#queue[0];
       if (!head) return;
       const available = probe.availableBytes();
@@ -137,22 +148,34 @@ export class SlotScheduler {
   }
 }
 
-/** Turn slots per machine, each with its own count and no memory gate: the hub cannot see a machine's memory. */
+/**
+ * Turn slots per machine, each with its own count and limit (`DEFAULT_MAX_RUNNING_AGENTS` unless
+ * `setLimits` names it) and no memory gate: the hub cannot see a machine's memory.
+ */
 export class MachineSlots {
   readonly #schedulers = new Map<string, SlotScheduler>();
-  readonly #maxRunning: number;
+  #limits: Readonly<Record<string, number>> = {};
   readonly #logger: Logger;
 
-  constructor(maxRunning: number, logger: Logger) {
-    this.#maxRunning = maxRunning;
+  constructor(logger: Logger) {
     this.#logger = logger;
+  }
+
+  /** The limits by machine id, all of them. */
+  setLimits(limits: Readonly<Record<string, number>>): void {
+    this.#limits = limits;
+    for (const [id, scheduler] of this.#schedulers) scheduler.setMaxRunning(this.#limitOf(id));
+  }
+
+  #limitOf(machineId: string): number {
+    return this.#limits[machineId] ?? DEFAULT_MAX_RUNNING_AGENTS;
   }
 
   of(machineId: string): SlotScheduler {
     let scheduler = this.#schedulers.get(machineId);
     if (!scheduler) {
       scheduler = new SlotScheduler({
-        maxRunning: this.#maxRunning,
+        maxRunning: this.#limitOf(machineId),
         minFreeBytes: 0,
         probe: { availableBytes: () => null },
         logger: this.#logger,

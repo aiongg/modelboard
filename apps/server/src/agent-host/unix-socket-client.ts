@@ -11,6 +11,7 @@ import {
   CatchupRefreshResponse,
   FindEntryResponse,
   HostEvent,
+  InternalHealthResponse,
   internalPaths,
   InternalSummarizeResponse,
   ListCommandsResponse,
@@ -43,6 +44,8 @@ import type { AgentHostClient } from './client.ts';
 import { HostUnavailableError, MachineUnavailableError } from './client.ts';
 
 const COMMAND_TIMEOUT_MS = 10_000;
+/** The machines list waits for this answer. */
+const HEALTH_TIMEOUT_MS = 2_000;
 /** The host asks Claude Code for its models and commands, which can take a while. */
 const LISTING_TIMEOUT_MS = 70_000;
 /** A summary is one short model turn; the host gives up on it after 90 s. */
@@ -287,6 +290,20 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
       return (await this.#request('GET', internalPaths.health())).status === 200;
     } catch {
       return false;
+    }
+  }
+
+  async defaultMaxRunningAgents(): Promise<number | null> {
+    try {
+      const reply = await this.#request(
+        'GET',
+        internalPaths.health(),
+        undefined,
+        HEALTH_TIMEOUT_MS,
+      );
+      return InternalHealthResponse.parse(reply.body).defaultMaxRunningAgents ?? null;
+    } catch {
+      return null;
     }
   }
 
