@@ -40,3 +40,26 @@ describe('account labels', () => {
     expect(next.windowSize).toBe('large');
   });
 });
+
+describe('simultaneous agents limits', () => {
+  it('are unset in settings from before they existed', () => {
+    const { maxRunningAgents: _, machineMaxRunningAgents: __, ...old } = DEFAULT_SETTINGS;
+    expect(Settings.parse(old)).toMatchObject({
+      maxRunningAgents: null,
+      machineMaxRunningAgents: {},
+    });
+  });
+
+  it('change only the machines a patch names, null removes one, and only 1 to 200 is taken', () => {
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    const set = applySettingsPatch(
+      DEFAULT_SETTINGS,
+      UpdateSettingsPatch.parse({ machineMaxRunningAgents: { [a]: 5, [b]: 200 } }),
+    );
+    const patch = UpdateSettingsPatch.parse({ machineMaxRunningAgents: { [a]: null } });
+    expect(applySettingsPatch(set, patch).machineMaxRunningAgents).toEqual({ [b]: 200 });
+    for (const limit of [0, 201, 1.5]) {
+      expect(UpdateSettingsPatch.safeParse({ maxRunningAgents: limit }).success).toBe(false);
+    }
+  });
+});

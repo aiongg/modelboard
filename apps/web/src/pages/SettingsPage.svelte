@@ -344,6 +344,8 @@
     {:else if current === 'machines'}
       <MachinesSettings
         machines={machines.list}
+        settings={settings.loaded ? settings.settings : null}
+        onChange={update}
         hub={machines.hub}
         loaded={machines.loaded}
         listedAt={machines.listedAt}

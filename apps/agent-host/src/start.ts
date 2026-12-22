@@ -247,6 +247,22 @@ export const startAgentHost = async (
     probe: new ProcMeminfoProbe(),
     logger,
   });
+  const machineSlots = new MachineSlots(logger);
+  const readLimits = async (): Promise<void> => {
+    const { maxRunningAgents, machineMaxRunningAgents } = await repos.settings.get();
+    const maxRunning = maxRunningAgents ?? config.maxRunningAgents;
+    slots.setMaxRunning(maxRunning);
+    machineSlots.setLimits(machineMaxRunningAgents);
+    logger.info({ maxRunning, machines: machineMaxRunningAgents }, 'simultaneous agents limits');
+  };
+  // One read after another, so an earlier answer never replaces a later one.
+  let limitsRead = readLimits();
+  await limitsRead;
+  const onSettingsChanged = (): void => {
+    limitsRead = limitsRead.then(readLimits).catch((err: unknown) => {
+      logger.error({ err }, 'reading the simultaneous agents limits failed');
+    });
+  };
   const workerOptions = {
     releaseDir: config.workerReleaseDir,
     env: workerEnv(config),
@@ -365,7 +381,7 @@ export const startAgentHost = async (
     models: (machineId) =>
       machineId === null ? models.list() : machineModels(internal, machineId, logger),
     scheduler: slots,
-    machineSlots: new MachineSlots(config.maxRunningAgents, logger),
+    machineSlots,
     taskRuntime,
     onHandoff: (request): Promise<void> =>
       taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
@@ -473,6 +489,7 @@ export const startAgentHost = async (
   let stopped: Promise<void> | null = null;
   const link = createLinkServer({
     commands: supervisor,
+    defaultMaxRunningAgents: config.maxRunningAgents,
     models: () => models.list(),
     transcriptRetention: async () =>
       readTranscriptRetention(
@@ -484,6 +501,7 @@ export const startAgentHost = async (
     summarize: (input) => runtime.summarize(input),
     taskEvent: (hostEvent) => {
       if ('event' in hostEvent) onTaskEvent(hostEvent.event);
+      else if (hostEvent.board.type === 'settings.changed') onSettingsChanged();
     },
     catchupRefresh: (taskId) => catchups.refresh(taskId),
     ...(options.onRestart && {
@@ -588,7 +606,7 @@ export const startAgentHost = async (
       if (!keepWorkers) await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;
       await outboxReader.close();
-      await Promise.all([...background, autoAccountClosed]);
+      await Promise.all([...background, autoAccountClosed, limitsRead]);
       if (!options.database) await db.destroy();
     } finally {
       try {
