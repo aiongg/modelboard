@@ -74,6 +74,7 @@ const placeholderAgent = (id: AgentId, projectId: ProjectId, settings: MachineSe
     turnStartedAt: null,
     backgroundJobs: 0,
     backgroundTasks: [],
+    waitingPrompts: 0,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,

@@ -20,16 +20,23 @@ const tasks = [
   task('child', 'top'),
   task('deep', 'child'),
   task('idle', 'top'),
+  task('idle-waits', 'top'),
+  task('running-waits', 'top'),
   task('closed', 'top', 'done'),
   task('other', null),
 ];
 const open = new Map(tasks.filter((t) => t.lifecycle === 'open').map((t) => [t.id, t]));
-const agents = new Map<AgentId, Pick<FeedAgent, 'taskId' | 'status'>>(
+const agents = new Map<AgentId, Pick<FeedAgent, 'taskId' | 'status' | 'waitingPrompts'>>(
   tasks.map((t) => [
     `s-${t.id}` as AgentId,
     {
       taskId: t.id,
-      status: t.id === 'idle' ? 'idle' : 'awaiting_permission',
+      status: t.id.startsWith('idle')
+        ? 'idle'
+        : t.id.startsWith('running')
+          ? 'running'
+          : 'awaiting_permission',
+      waitingPrompts: t.id.endsWith('-waits') ? 1 : 0,
     },
   ]),
 );
@@ -53,6 +60,15 @@ describe('waitingBelow', () => {
     expect(below('child', asks)).toEqual(['early']);
     expect(below('deep', asks)).toEqual([]);
   });
+
+  it('lists a background prompt whatever the status of its session', () => {
+    const background = [
+      ask('of-idle', 'idle-waits', '2026-01-01'),
+      ask('of-running', 'running-waits', '2026-01-02'),
+      ask('stale', 'idle', '2026-01-03'),
+    ];
+    expect(below('top', background)).toEqual(['of-idle', 'of-running']);
+  });
 });
 
 describe('tasksWaitingBelow', () => {
@@ -61,5 +77,7 @@ describe('tasksWaitingBelow', () => {
     expect([...tasksWaitingBelow(open, only('deep'))]).toEqual(['child', 'top']);
     expect([...tasksWaitingBelow(open, only('closed'))]).toEqual([]);
     expect([...tasksWaitingBelow(open, only('idle'))]).toEqual([]);
+    expect([...tasksWaitingBelow(open, only('idle-waits'))]).toEqual(['top']);
+    expect([...tasksWaitingBelow(open, only('running-waits'))]).toEqual(['top']);
   });
 });

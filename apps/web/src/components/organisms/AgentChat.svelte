@@ -2,6 +2,7 @@
   import Gauge from '@lucide/svelte/icons/gauge';
   import ForkIcon from '../atoms/ForkIcon.svelte';
   import X from '@lucide/svelte/icons/x';
+  import { waitsOnOwner } from '@modelboard/shared';
   import type { Effort, EntryId, MessageId, PermissionRequestId } from '@modelboard/shared';
   import { tick, type Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
@@ -128,7 +129,7 @@
         chat.outbox.some((m) => m.handoff === true && m.state !== 'failed')),
   );
   const live = $derived.by(() => {
-    if (agent.status === 'awaiting_permission') {
+    if (waitsOnOwner(agent)) {
       return { text: 'Waiting for approval', busy: false };
     }
     if (handoffUnderway && chat.delta?.kind !== 'text') return { text: 'Handing off…', busy: true };

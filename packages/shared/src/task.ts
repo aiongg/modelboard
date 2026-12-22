@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Effort, ModelId, worksInBackground } from './agent.ts';
+import { Effort, ModelId, waitsOnOwner, worksInBackground } from './agent.ts';
 import type { Agent } from './agent.ts';
 import { AgentId, AskId, ItemId, ProjectId, TaskEventId, TaskId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
@@ -355,7 +355,7 @@ export interface TaskStatusInput {
     Partial<Pick<Task, 'startWhenReady'>>;
   /** The task's sessions, in any order. */
   sessions: readonly (Pick<Agent, 'status' | 'turnStartedAt' | 'createdAt'> &
-    Partial<Pick<Agent, 'closedAt' | 'backgroundJobs'>>)[];
+    Partial<Pick<Agent, 'closedAt' | 'backgroundJobs' | 'waitingPrompts'>>)[];
   /** Dependencies not closed yet. */
   openDependencies: number;
   /** Sub-tasks not closed yet. */
@@ -375,7 +375,7 @@ export const deriveTaskStatus = ({
   openChildren,
 }: TaskStatusInput): TaskStatus => {
   if (task.lifecycle !== 'open') return task.lifecycle;
-  if (sessions.some((s) => s.status === 'awaiting_permission')) return 'asks_you';
+  if (sessions.some(waitsOnOwner)) return 'asks_you';
   if (task.review) return 'review';
   const running = sessions.some((s) => s.status === 'running' || worksInBackground(s));
   const queued = sessions.some((s) => s.status === 'queued');

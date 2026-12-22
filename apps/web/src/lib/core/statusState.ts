@@ -1,4 +1,4 @@
-import { worksInBackground } from '@modelboard/shared';
+import { waitsOnOwner, worksInBackground } from '@modelboard/shared';
 import type { AgentStatus, TaskStatus } from '@modelboard/shared';
 
 /** The one status every task, chat and sub-agent shows, out of its finer status. */
@@ -21,10 +21,11 @@ export const taskState = (status: TaskStatus): StatusState => {
   }
 };
 
-/** What a chat's state derives from; agents from earlier releases may lack the job count. */
+/** What a chat's state derives from; agents from earlier releases may lack the counts. */
 export interface ChatStateInput {
   readonly status: AgentStatus;
   readonly backgroundJobs?: number;
+  readonly waitingPrompts?: number;
 }
 
 /**
@@ -34,7 +35,7 @@ export interface ChatStateInput {
 export const chatState = (agent: ChatStateInput, closed = false): StatusState => {
   if (closed) return 'done';
   const { status } = agent;
-  if (status === 'awaiting_permission') return 'asks';
+  if (waitsOnOwner(agent)) return 'asks';
   return status === 'running' || status === 'queued' || worksInBackground(agent)
     ? 'working'
     : 'idle';

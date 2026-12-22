@@ -52,6 +52,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     turnStartedAt: row.turn_started_at,
     backgroundJobs: row.background_jobs,
     backgroundTasks: parseBackgroundTasks(row.background_tasks),
+    waitingPrompts: row.waiting_prompts,
     lastActivityAt: row.last_activity_at,
     usage: {
       inputTokens: row.input_tokens,
@@ -86,6 +87,7 @@ const runtimeColumns = (f: AgentRuntimeFields) => ({
   turn_started_at: f.turnStartedAt,
   background_jobs: f.backgroundJobs,
   background_tasks: f.backgroundTasks.length === 0 ? null : JSON.stringify(f.backgroundTasks),
+  waiting_prompts: f.waitingPrompts,
   last_activity_at: f.lastActivityAt,
   input_tokens: f.usage.inputTokens,
   output_tokens: f.usage.outputTokens,
@@ -167,6 +169,7 @@ export class KyselyAgentRepository implements AgentRepository {
         'agents.status',
         'agents.turn_started_at',
         'agents.background_jobs',
+        'agents.waiting_prompts',
         'agents.last_activity_at',
         'agents.handoff_turn_started_at',
         'agents.handoff_after_activity_at',
@@ -195,6 +198,7 @@ export class KyselyAgentRepository implements AgentRepository {
             ]),
           ]),
           eb('agents.status', '=', 'awaiting_permission'),
+          eb('agents.waiting_prompts', '>', 0),
         ]),
       )
       .where('agents.closed_at', 'is', null)
@@ -209,6 +213,7 @@ export class KyselyAgentRepository implements AgentRepository {
         status: row.status,
         turnStartedAt: row.turn_started_at,
         backgroundJobs: row.background_jobs,
+        waitingPrompts: row.waiting_prompts,
         lastActivityAt: row.last_activity_at,
         handoff: toHandoff(row),
         createdAt: row.created_at,
@@ -221,6 +226,17 @@ export class KyselyAgentRepository implements AgentRepository {
       .selectFrom('agents')
       .selectAll()
       .where('background_jobs', '>', 0)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.map(toEntity);
+  }
+
+  async listWithWaitingPrompts(): Promise<Agent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .selectAll()
+      .where('waiting_prompts', '>', 0)
       .orderBy('created_at')
       .orderBy('id')
       .execute();
@@ -279,6 +295,7 @@ export class KyselyAgentRepository implements AgentRepository {
       )
       .where('agents.status', '=', 'idle')
       .where('agents.background_jobs', '=', 0)
+      .where('agents.waiting_prompts', '=', 0)
       .where('agents.context_used_tokens', '>=', due.minContextTokens)
       // A chat moved to another account starts fresh rather than hand off.
       .where('agents.fresh_start', 'is', null)
@@ -387,6 +404,7 @@ export class KyselyAgentRepository implements AgentRepository {
       .where('agents.fresh_start', 'is not', null)
       .where('agents.status', '=', 'idle')
       .where('agents.background_jobs', '=', 0)
+      .where('agents.waiting_prompts', '=', 0)
       .where('agents.claude_session_id', 'is not', null)
       .where((eb) =>
         eb.or([

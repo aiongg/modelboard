@@ -1,3 +1,4 @@
+import { waitsOnOwner } from '@modelboard/shared';
 import type { AgentId, Ask, FeedAgent, Task, TaskId } from '@modelboard/shared';
 
 /** A prompt a sub-task's session waits on: an open ask, and the task it is on. */
@@ -32,14 +33,15 @@ export const waitingBelow = (
   taskId: TaskId,
   open: ReadonlyMap<TaskId, Task>,
   asks: Iterable<Ask>,
-  agentOf: (id: AgentId) => Pick<FeedAgent, 'status'> | undefined,
+  agentOf: (id: AgentId) => Pick<FeedAgent, 'status' | 'waitingPrompts'> | undefined,
 ): WaitingPrompt[] => {
   const waiting: WaitingPrompt[] = [];
   for (const ask of asks) {
     const { sessionId } = ask;
     if (ask.answer !== null || sessionId === null) continue;
     if (ask.kind !== 'approval' && ask.kind !== 'question') continue;
-    if (agentOf(sessionId)?.status !== 'awaiting_permission') continue;
+    const session = agentOf(sessionId);
+    if (!session || !waitsOnOwner(session)) continue;
     const task = open.get(ask.taskId);
     if (task && tasksAbove(task, open).includes(taskId)) waiting.push({ ask, task, sessionId });
   }
@@ -51,11 +53,11 @@ export const waitingBelow = (
 /** The open tasks with a session that waits on the owner in an open sub-task, at any depth. */
 export const tasksWaitingBelow = (
   open: ReadonlyMap<TaskId, Task>,
-  agents: Iterable<Pick<FeedAgent, 'taskId' | 'status'>>,
+  agents: Iterable<Pick<FeedAgent, 'taskId' | 'status' | 'waitingPrompts'>>,
 ): ReadonlySet<TaskId> => {
   const above = new Set<TaskId>();
   for (const agent of agents) {
-    if (agent.status !== 'awaiting_permission' || agent.taskId === null) continue;
+    if (!waitsOnOwner(agent) || agent.taskId === null) continue;
     const task = open.get(agent.taskId);
     if (task) for (const id of tasksAbove(task, open)) above.add(id);
   }

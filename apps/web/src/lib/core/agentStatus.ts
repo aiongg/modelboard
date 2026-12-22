@@ -1,4 +1,4 @@
-import { isHandoffTurn, worksInBackground } from '@modelboard/shared';
+import { isHandoffTurn, waitsOnOwner, worksInBackground } from '@modelboard/shared';
 import type { Agent, AgentStatus } from '@modelboard/shared';
 
 /** A turn is under way or waiting its turn, so stopping would interrupt something. */
@@ -15,6 +15,8 @@ export interface ActivityInput {
   readonly status: AgentStatus;
   /** Background jobs still running; between turns they keep the agent working. */
   readonly backgroundJobs?: number;
+  /** Prompts that wait on the user, whatever the status. */
+  readonly waitingPrompts?: number;
   /** When the agent's last turn for the user to see ended (`newsEndedAt`). */
   readonly lastActivityAt: string | null;
   /** The `lastActivityAt` this device last showed the user, or null for none. */
@@ -40,7 +42,7 @@ export const hasUnseenTurn = (lastActivityAt: string | null, seenAt: string | nu
   lastActivityAt !== null && (seenAt === null || lastActivityAt > seenAt);
 
 export const agentActivity = (input: ActivityInput): AgentActivity => {
-  if (input.status === 'awaiting_permission' || input.pendingPermission) return 'waiting';
+  if (waitsOnOwner(input) || input.pendingPermission) return 'waiting';
   if (worksInBackground(input)) return 'working';
   switch (input.status) {
     case 'running':

@@ -21,6 +21,7 @@ const session: FeedAgent = {
   status: 'idle',
   turnStartedAt: null,
   backgroundJobs: 0,
+  waitingPrompts: 0,
   lastActivityAt: null,
   closedAt: null,
   createdAt: at,

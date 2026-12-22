@@ -55,6 +55,7 @@ const chat = async (projectId: ProjectId, status: Agent['status']): Promise<void
     turnStartedAt: null,
     backgroundJobs: 0,
     backgroundTasks: [],
+    waitingPrompts: 0,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,

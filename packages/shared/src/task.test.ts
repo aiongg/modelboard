@@ -99,6 +99,12 @@ describe('deriveTaskStatus', () => {
     expect(deriveTaskStatus(input({ sessions: [session('awaiting_permission')] }))).toBe(
       'asks_you',
     );
+    // A background sub-agent's prompt waits while the main thread is idle or on its turn.
+    for (const status of ['idle', 'running'] as const) {
+      expect(
+        deriveTaskStatus(input({ sessions: [{ ...session(status), waitingPrompts: 1 }] })),
+      ).toBe('asks_you');
+    }
   });
 
   it('is Stalled when the latest session failed and nothing runs', () => {

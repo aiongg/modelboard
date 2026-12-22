@@ -142,6 +142,8 @@ export interface AgentRepository {
   machineOf(ids: readonly AgentId[]): Promise<Map<AgentId, MachineId | null>>;
   /** Agents whose stored count says background jobs still run. */
   listInBackground(): Promise<Agent[]>;
+  /** Agents with prompts that wait on the owner, whatever their status. */
+  listWithWaitingPrompts(): Promise<Agent[]>;
   /**
    * Idle open chats, those of open tasks included, whose last turn ended in
    * (`endedAfter`, `endedBefore`], with at least `minContextTokens` of context, and whose last

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { QuestionAnswers } from '@modelboard/shared';
 import type {
   AgentId,
+  AgentStatus,
   AskAnswer,
   EntryId,
   PermissionDecisionInput,
@@ -53,12 +54,16 @@ const DENIED_BY_USER = 'The user denied this action.';
 
 /**
  * Holds tool calls that auto mode escalated until the owner decides. Each request is stored as
- * a `permission_request` mark and puts the agent in `awaiting_permission`.
+ * a `permission_request` mark, counts in `Agent.waitingPrompts` until it is settled, and puts the
+ * agent in `awaiting_permission`. A background sub-agent's request can outlast that status: the
+ * main thread's turns set theirs meanwhile.
  */
 export class PermissionBroker {
   readonly #records: AgentRecords;
   readonly #logger: Logger;
   readonly #pending = new Map<PermissionRequestId, Pending>();
+  /** The status each waiting agent had before `awaiting_permission`. */
+  readonly #before = new Map<AgentId, AgentStatus>();
 
   constructor(records: AgentRecords, logger: Logger) {
     this.#records = records;
@@ -96,7 +101,13 @@ export class PermissionBroker {
     };
     ask.signal.addEventListener('abort', abort, { once: true });
     await this.#records.writeMark(agentId, entry, options.anchor);
-    await this.#records.setStatus(agentId, 'awaiting_permission');
+    await this.#records.updateRuntime(agentId, (agent) => {
+      const waitingPrompts = this.#countPending(agentId);
+      // Settled while the mark was written.
+      if (waitingPrompts === 0) return { waitingPrompts };
+      if (agent.status !== 'awaiting_permission') this.#before.set(agentId, agent.status);
+      return { status: 'awaiting_permission', waitingPrompts };
+    });
     if (ask.signal.aborted) abort();
     return answer.finally(() => {
       ask.signal.removeEventListener('abort', abort);
@@ -138,7 +149,11 @@ export class PermissionBroker {
   }
 
   hasPending(agentId: AgentId): boolean {
-    return [...this.#pending.values()].some((p) => p.agentId === agentId);
+    return this.#countPending(agentId) > 0;
+  }
+
+  #countPending(agentId: AgentId): number {
+    return [...this.#pending.values()].filter((p) => p.agentId === agentId).length;
   }
 
   #settle(
@@ -156,13 +171,18 @@ export class PermissionBroker {
     };
     const answers = answer.behavior === 'allow' ? answersIn(answer.updatedInput) : null;
     this.#records.updateMark(p.agentId, { ...p.entry, decision, answers }).catch(fail);
-    if (!this.hasPending(p.agentId)) {
-      this.#records
-        .updateRuntime(p.agentId, (agent) =>
-          agent.status === 'awaiting_permission' ? { status: 'running' } : {},
-        )
-        .catch(fail);
-    }
+    this.#records
+      .updateRuntime(p.agentId, (agent) => {
+        const waitingPrompts = this.#countPending(p.agentId);
+        if (waitingPrompts > 0) return { waitingPrompts };
+        const before = this.#before.get(p.agentId) ?? 'running';
+        this.#before.delete(p.agentId);
+        return {
+          waitingPrompts,
+          ...(agent.status === 'awaiting_permission' && { status: before }),
+        };
+      })
+      .catch(fail);
     p.onSettle?.(answer, by, askAnswer);
     p.resolve(answer);
   }

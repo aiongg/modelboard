@@ -56,6 +56,7 @@ export const makeRewind = (deps: RewindDeps) => {
       status: 'idle',
       backgroundJobs: 0,
       backgroundTasks: [],
+      waitingPrompts: 0,
       context: null,
     }));
 

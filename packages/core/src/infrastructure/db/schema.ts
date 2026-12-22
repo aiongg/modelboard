@@ -73,6 +73,8 @@ export interface AgentsTable {
   background_jobs: Generated<number>;
   /** See migration 0026. */
   background_tasks: string | null;
+  /** See migration 0041. */
+  waiting_prompts: Generated<number>;
   input_tokens: number;
   output_tokens: number;
   cache_read_tokens: number;

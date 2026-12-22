@@ -195,6 +195,7 @@ export class ProjectChats {
       turnStartedAt: null,
       backgroundJobs: 0,
       backgroundTasks: [],
+      waitingPrompts: 0,
       lastActivityAt: null,
       usage: EMPTY_USAGE,
       context: null,

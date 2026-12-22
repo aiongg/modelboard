@@ -175,7 +175,8 @@ const setup = async (clock: Clock = systemClock) => {
   };
 };
 
-describe('task tools', () => {
+// Some tests start many sessions, which takes longer than the default on a busy computer.
+describe('task tools', { timeout: 30_000 }, () => {
   it('turn a chat into a task, report, post evidence and close', async () => {
     const { json, call, chat, useCases, handoffs } = await setup();
     const agent = await chat();
