@@ -14,6 +14,10 @@ export interface OwnSession {
 /** How Claude Code words the prompt for a file under its config folder. */
 const SENSITIVE_FILE = /^Claude requested permissions to edit (\/.+?) which is a sensitive file\./;
 
+/** Whether the request is about a Bash command and a file under Claude Code's config folder. */
+export const asksForSensitiveFile = (ask: PermissionAsk): boolean =>
+  ask.toolName === 'Bash' && ask.askRule !== true && SENSITIVE_FILE.test(ask.reason ?? '');
+
 const isInside = (path: string, folder: string): boolean => path.startsWith(folder + sep);
 
 /**
@@ -24,9 +28,9 @@ const isInside = (path: string, folder: string): boolean => path.startsWith(fold
  */
 export const readsOwnOutput = async (ask: PermissionAsk, session: OwnSession): Promise<boolean> => {
   const { sessionId, configDir, cwd } = session;
+  if (!asksForSensitiveFile(ask)) return false;
   const command = ask.input['command'];
   const file = SENSITIVE_FILE.exec(ask.reason ?? '')?.[1];
-  if (ask.toolName !== 'Bash' || ask.askRule === true) return false;
   if (sessionId === null || file === undefined || typeof command !== 'string') return false;
   const paths = readOnlyCommandPaths(command);
   if (!paths) return false;
