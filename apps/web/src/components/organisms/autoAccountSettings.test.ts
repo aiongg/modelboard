@@ -11,7 +11,7 @@ it('saves a whole number typed into a field and puts anything else back', async 
     target,
     props: {
       settings: { ...DEFAULT_SETTINGS, autoAccount: true },
-      onChange: (patch) => patches.push(patch),
+      onChange: (patch: UpdateSettingsPatch) => patches.push(patch),
     },
   });
   const type = (field: string, text: string): string => {
