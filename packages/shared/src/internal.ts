@@ -18,7 +18,7 @@ import { ProjectId } from './ids.ts';
  */
 export const internalPaths = {
   agentMessages: (id: AgentId) => `/internal/agents/${id}/messages`,
-  /** Task events the api's own writes produced, for the host's task routing. */
+  /** Events the api's own writes produced: task events to route, and `settings.changed`. */
   taskEvents: () => '/internal/task-events',
   agentInterrupt: (id: AgentId) => `/internal/agents/${id}/interrupt`,
   agentPermission: (id: AgentId, requestId: PermissionRequestId) =>
@@ -170,7 +170,11 @@ export const HostEvent = z.union([
 ]);
 export type HostEvent = z.infer<typeof HostEvent>;
 
-export const InternalHealthResponse = z.object({ status: z.literal('ok') });
+export const InternalHealthResponse = z.object({
+  status: z.literal('ok'),
+  /** The host's `MAX_RUNNING_AGENTS`: this computer's limit while the settings give none. */
+  defaultMaxRunningAgents: z.number().optional(),
+});
 export type InternalHealthResponse = z.infer<typeof InternalHealthResponse>;
 
 /** Largest prompt the host passes to a summarizing model, in characters. */

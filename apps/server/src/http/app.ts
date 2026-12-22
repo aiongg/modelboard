@@ -166,7 +166,7 @@ export const createApp = ({
   app.use(
     '/api/machines',
     sessionGuard,
-    machinesHandler(machines, moves, new MachineUpdates(machines, logger)),
+    machinesHandler(machines, moves, new MachineUpdates(machines, logger), host),
   );
   // `?machine=<id>` asks a machine instead, over its link.
   const forward = runnerForward(machines);

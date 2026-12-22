@@ -56,7 +56,7 @@ export interface AgentHostClient extends TranscriptReader {
    * message and everything after it leave the conversation. Resolves with the agent once done.
    */
   rewind(agentId: AgentId, input: RewindAgentInput): Promise<Agent>;
-  /** A task event the api's own writes produced, for the host's task routing. */
+  /** An event the api's own writes produced: a task's, to route, or `settings.changed`. */
   taskEvent(event: HostEvent): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */
   listEntries(agentId: AgentId, after: number): Promise<AgentEntry[]>;
@@ -72,6 +72,8 @@ export interface AgentHostClient extends TranscriptReader {
   /** One short model call with no tools and no saved session (GitHub summaries). */
   summarize(input: InternalSummarizeInput): Promise<InternalSummarizeResponse>;
   health(): Promise<boolean>;
+  /** This computer's limit while the settings give none; null when the host cannot be asked. */
+  defaultMaxRunningAgents(): Promise<number | null>;
   /** Host events, across reconnects of the underlying stream. Returns an unsubscribe function. */
   subscribe(listener: (event: HostEvent) => void): () => void;
   close(): Promise<void>;

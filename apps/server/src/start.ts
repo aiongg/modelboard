@@ -48,7 +48,7 @@ import { HostSummarizer } from './agent-host/host-summarizer.ts';
 import type { Config } from './config.ts';
 import { createApp } from './http/app.ts';
 import { ChatActivityFeed, loadChatActivitySnapshot } from './http/chat-activity-feed.ts';
-import { forwardingTaskEvents } from './agent-host/task-events.ts';
+import { forwardingBoardEvents, forwardingTaskEvents } from './agent-host/task-events.ts';
 import { RealtimeHub } from './http/realtime-hub.ts';
 import { PushNotifier } from './push/notifier.ts';
 import { makeWebPushSender } from './push/web-push.ts';
@@ -231,7 +231,7 @@ export const startServer = async (
     tx,
     clock: systemClock,
     events,
-    boardEvents: hub,
+    boardEvents: forwardingBoardEvents(hub, host, logger),
     ...io,
     accounts,
     quota: new ClaudeQuotaFiles(config.quotaDir, { refreshCommand: config.quotaRefreshCmd }),
