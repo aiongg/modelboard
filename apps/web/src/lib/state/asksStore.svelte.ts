@@ -1,6 +1,6 @@
-import type { Ask, AskAnswer, AskId, TaskFeedMessage, TaskId } from '@modelboard/shared';
+import type { Ask, AskAnswer, AskId, TaskFeedMessage } from '@modelboard/shared';
 import { nowTimestamp } from '../core/clock.ts';
-import { byId, groupBy, withEntry } from '../core/taskFeed.ts';
+import { byId, withEntry } from '../core/taskFeed.ts';
 import { withAskWrites } from '../core/taskWrites.ts';
 import type { PendingWrites } from './pendingWrites.svelte.ts';
 
@@ -15,9 +15,9 @@ export class AsksStore {
     return byId([...this.#asks.values()].map((ask) => withAskWrites(ask, writes)));
   });
 
-  /** Open asks by task. */
-  readonly #openByTask = $derived(
-    groupBy(this.#all.values(), (ask) => (ask.answer === null ? ask.taskId : null)),
+  /** The unanswered asks. */
+  readonly open: readonly Ask[] = $derived(
+    [...this.#all.values()].filter((ask) => ask.answer === null),
   );
 
   constructor(writes: PendingWrites) {
@@ -26,11 +26,6 @@ export class AsksStore {
 
   get(id: AskId): Ask | undefined {
     return this.#all.get(id);
-  }
-
-  /** The task's unanswered asks, oldest first. */
-  openFor(taskId: TaskId): readonly Ask[] {
-    return this.#openByTask.get(taskId) ?? [];
   }
 
   /** Answers as the owner; the ask closes at once and the answer is sent until it is through. */

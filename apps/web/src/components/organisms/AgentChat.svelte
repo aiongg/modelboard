@@ -58,6 +58,8 @@
     onQuoteSink?: ((sink: QuoteSink) => () => void) | undefined;
     /** An entry to scroll to and mark, e.g. the message a fork links to. */
     focus?: string | null;
+    /** Right above the message box: what the task's sub-tasks wait on. */
+    aboveComposer?: Snippet | undefined;
   }
 
   let {
@@ -72,6 +74,7 @@
     task,
     onQuoteSink,
     focus = null,
+    aboveComposer,
   }: Props = $props();
 
   const agent = $derived(chat.agent);
@@ -365,6 +368,7 @@
       />
     {/if}
     <BackgroundTasksChip rows={bgRows} onOpenStep={showStep} />
+    {@render aboveComposer?.()}
     <Composer
       bind:this={composer}
       running={busy}

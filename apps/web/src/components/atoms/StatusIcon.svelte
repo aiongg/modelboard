@@ -1,12 +1,14 @@
 <script lang="ts">
   import Circle from '@lucide/svelte/icons/circle';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { STATUS_LABEL, type StatusState } from '../../lib/core/statusState.ts';
   import Icon from './Icon.svelte';
 
   /**
-   * The status of a task, chat or sub-agent, the same everywhere: a spinning blue arc while
+   * The status of a task, chat or sub-agent, the same everywhere: an orange alert
+   * while a prompt waits on the owner, a spinning blue arc while
    * working, a solid dot when idle, an open ring to do, a check when done. Its meaning is in the
    * label.
    */
@@ -23,7 +25,9 @@
 </script>
 
 <span class="status {state}" role="img" aria-label={label} title={label}>
-  {#if state === 'working'}
+  {#if state === 'asks'}
+    <Icon icon={CircleAlert} size={SIZE} />
+  {:else if state === 'working'}
     <Icon icon={LoaderCircle} size={SIZE} />
   {:else if state === 'idle'}
     <svg width={SIZE} height={SIZE} viewBox="0 0 24 24" aria-hidden="true">
@@ -47,6 +51,10 @@
   /* A block glyph keeps the box square, so the spinner turns about its centre. */
   .status :global(svg) {
     display: block;
+  }
+
+  .asks {
+    color: var(--color-warning);
   }
 
   .working {

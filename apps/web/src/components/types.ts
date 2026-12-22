@@ -1,5 +1,6 @@
 import type { RunChoice, RunView } from '../lib/core/runChoice.ts';
 import type { LucideProps } from '@lucide/svelte';
+import type { ApprovalText } from '../lib/core/askText.ts';
 import type { TextRun } from '../lib/core/history.ts';
 import type { NavPinDrop } from '../lib/core/navPins.ts';
 import type { WorkStat } from '../lib/core/projectTree.ts';
@@ -440,6 +441,17 @@ export interface UsageChartView {
   readonly title: string;
   /** What it shows, for screen readers: the heading, the stacking and the span. */
   readonly label: string;
+}
+
+/** A prompt of a sub-task, as the strip above its parent's composer shows it. */
+export interface WaitingPromptView extends ApprovalText {
+  readonly id: AskId;
+  readonly projectKey: string;
+  readonly color: ProjectColor;
+  readonly path: string;
+  readonly title: string;
+  /** A question for the owner, answered in its own chat. */
+  readonly question: boolean;
 }
 
 /** A task or chat as the side nav lists it. */
