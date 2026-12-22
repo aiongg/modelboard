@@ -81,7 +81,10 @@
     onFork?: (entryId: EntryId) => void;
     /** Asks to rewind the chat to one of the owner's messages that Claude's session file holds. */
     onRewind?: (entryId: EntryId) => void;
-    /** An entry to scroll to and mark for a moment, once the transcript holds it. */
+    /**
+     * An entry, or a permission request by its request id, to scroll to and mark for a moment,
+     * once the transcript holds it.
+     */
     focus?: string | null;
     /** Shown first, above the conversation, also while it is empty. */
     header?: Snippet | undefined;
@@ -319,10 +322,13 @@
   $effect(() => {
     const id = focus;
     if (id === null || id === focused || variant !== 'chat') return;
-    const index = groups.findIndex((g) => g.id === id);
-    if (index < 0) return;
+    const index = groups.findIndex(
+      (g) => g.id === id || (g.kind === 'permission' && g.request.requestId === id),
+    );
+    const found = groups[index];
+    if (!found) return;
     focused = id;
-    flash = id;
+    flash = found.id;
     untrack(() => {
       if (index < start) limit = limitShowing(groups.length, limit, index);
     });
@@ -335,7 +341,7 @@
         target.offsetTop - Math.max(0, (scroller.clientHeight - target.offsetHeight) / 2);
       findReading();
       setTimeout(() => {
-        if (flash === id) flash = null;
+        if (flash === found.id) flash = null;
       }, FLASH_MS);
     });
   });

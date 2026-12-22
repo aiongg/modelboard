@@ -1,9 +1,12 @@
 <script lang="ts">
   import {
     AgentId,
+    APPROVAL_OPTION_IDS,
+    EntryId,
     isTaskUnread,
     taskKey,
     taskPath as taskPathOf,
+    type AskId,
     type ItemId,
     type MockupItem,
     type NoteColor,
@@ -12,6 +15,7 @@
   } from '@modelboard/shared';
   import { untrack, type Snippet } from 'svelte';
   import TaskHeader from '../components/organisms/TaskHeader.svelte';
+  import WaitingPrompts from '../components/molecules/WaitingPrompts.svelte';
   import TodoStart from '../components/organisms/TodoStart.svelte';
   import type { NavItemView, RailNoteView } from '../components/types.ts';
   import { isMacPlatform } from '../lib/actions/keyboard.ts';
@@ -22,7 +26,7 @@
   import { resolveBindings } from '../lib/core/shortcuts.ts';
   import { earlierVersions } from '../lib/core/taskRail.ts';
   import { mockupOfSearch, withMockup, withoutMockup } from '../lib/routing/mockupRoute.ts';
-  import { boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
+  import { atEntry, boardPath, taskChatPath, taskPath } from '../lib/routing/routes.ts';
   import {
     getAgentsStore,
     getAsksStore,
@@ -47,7 +51,7 @@
     type RailNavigation,
   } from './railNav.svelte.ts';
   import SessionChat from './SessionChat.svelte';
-  import { transcriptTaskView } from './taskChat.ts';
+  import { transcriptTaskView, waitingPromptViews } from './taskChat.ts';
   import TaskRail from './TaskRail.svelte';
   import { TaskNavViews } from './taskNavViews.ts';
   import { goUp, upLink } from './taskUp.ts';
@@ -222,6 +226,20 @@
     sessionId === null ? undefined : transcriptTaskView({ asks }, sessionId, railNav.open),
   );
 
+  const waiting = $derived(waitingPromptViews(taskId, asks, tasks, projects));
+
+  /** Allows or denies the one call; the sub-task's chat settles with the ask. */
+  function answerPrompt(id: AskId, decision: 'allow' | 'deny') {
+    asks.answer(id, { optionId: APPROVAL_OPTION_IDS[decision], text: '' });
+  }
+
+  /** The prompt in its own chat, scrolled to: the ask has its permission request's id. */
+  function openPrompt(id: AskId) {
+    const ask = asks.get(id);
+    if (!ask?.sessionId) return;
+    router.navigate(atEntry(taskChatPath(ask.taskId, ask.sessionId), EntryId.parse(id)));
+  }
+
   $effect(() => {
     const id = taskId;
     untrack(() => {
@@ -340,6 +358,10 @@
     pageVisible = document.visibilityState === 'visible';
   }}
 />
+
+{#snippet aboveComposer()}
+  <WaitingPrompts prompts={waiting} onAnswer={answerPrompt} onOpen={openPrompt} />
+{/snippet}
 
 {#snippet header()}
   {#if task && project}
@@ -467,7 +489,13 @@
       <p class="center muted">{tasks.loaded() ? 'This task is not open here.' : 'Loading…'}</p>
     {:else if sessionId !== null}
       {#key sessionId}
-        <SessionChat projectId={task.projectId} agentId={sessionId} task={chatTask} {compact} />
+        <SessionChat
+          projectId={task.projectId}
+          agentId={sessionId}
+          task={chatTask}
+          {compact}
+          {aboveComposer}
+        />
       {/key}
     {:else if task.lifecycle !== 'open'}
       <p class="center muted">{tasks.detail(taskId) ? 'No chat.' : 'Loading…'}</p>
@@ -485,6 +513,7 @@
           drafts.set(draftKey, text);
         }}
         onStart={startSession}
+        {aboveComposer}
       />
     {/if}
   </div>
