@@ -398,9 +398,7 @@ export const usageHoursShown = (
 ): number[] => {
   const oneDay = since !== null && since === until;
   const endsOnDay = until !== null && (oneDay || until < localDay(now)) ? until : null;
-  const end = hourStart(
-    endsOnDay === null ? now.getTime() : dayStart(shiftDay(endsOnDay, 1)) - 1,
-  );
+  const end = hourStart(endsOnDay === null ? now.getTime() : dayStart(shiftDay(endsOnDay, 1)) - 1);
   const first = since === null ? -Infinity : hourStart(dayStart(since));
   const from = oneDay ? first : Math.max(first, end - (HOURS_SHOWN - 1) * HOUR_MS);
   const out: number[] = [];
