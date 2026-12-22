@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AgentId, ItemId, ProjectId, TaskId } from '@modelboard/shared';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import type { QuoteSink } from '../lib/core/quotes.ts';
   import { SvelteSet } from 'svelte/reactivity';
   import AgentChat from '../components/organisms/AgentChat.svelte';
@@ -51,9 +51,11 @@
     task?: TranscriptTaskView | undefined;
     /** Small screens: the composer and menus as on a phone. */
     compact?: boolean;
+    /** Right above the message box. */
+    aboveComposer?: Snippet | undefined;
   }
 
-  let { projectId, agentId, task, compact = false }: Props = $props();
+  let { projectId, agentId, task, compact = false, aboveComposer }: Props = $props();
 
   const agents = getAgentsStore();
   const settings = getSettingsStore();
@@ -211,6 +213,7 @@
     header={false}
     {task}
     {focus}
+    {aboveComposer}
     onQuoteSink={task ? (sink: QuoteSink) => quoteTarget.register(sink) : undefined}
   />
 </div>

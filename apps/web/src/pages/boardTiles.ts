@@ -20,14 +20,16 @@ export const tileOf = (row: NavItemView, tasks: TasksStore, now: number): TaskTi
   }
   const id = row.ref.id;
   const task = tasks.task(id);
+  // The task's own: the row's also stands for its sub-tasks' prompts.
+  const status = task ? tasks.status(task) : row.status;
   const body =
-    row.status === 'todo' ? (tasks.brief(id)?.text ?? '') : task ? tasks.statusText(task) : '';
+    status === 'todo' ? (tasks.brief(id)?.text ?? '') : task ? tasks.statusText(task) : '';
   return {
     ...row,
     starred: task?.starred ?? false,
     body: tileText(body),
     subtasks: tasks.openChildren(id),
-    stall: row.status === 'stalled' && task?.stall ? STALL_REASON_LABEL[task.stall.reason] : null,
+    stall: status === 'stalled' && task?.stall ? STALL_REASON_LABEL[task.stall.reason] : null,
     startedAsChat: task ? startedAsChat(task.createdAt, tasks.sessionsOf(id)) : false,
     age: null,
   };

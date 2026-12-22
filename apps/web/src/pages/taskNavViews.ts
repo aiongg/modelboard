@@ -89,7 +89,8 @@ export class TaskNavViews {
         color: project.color,
         path: taskPathOf(task),
         title: task.title,
-        status: this.#tasks.status(task),
+        // A sub-task's prompt waits on the owner like the task's own.
+        status: this.#tasks.waitsBelow(task.id) ? 'asks_you' : this.#tasks.status(task),
         pinned: this.#slots.isPinned(ref),
         activityAt: activity,
       },
