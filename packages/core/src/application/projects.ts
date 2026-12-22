@@ -5,6 +5,7 @@ import {
   normalizeRemote,
   pickProjectColor,
   untildify,
+  waitsOnOwner,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -105,8 +106,7 @@ export const ensureOpenProject = async (
 const countRunning = async (repos: Repositories, projectId: ProjectId): Promise<number> =>
   (await repos.agents.listByProject(projectId)).filter(
     (a) =>
-      a.closedAt === null &&
-      (a.status === 'running' || a.status === 'queued' || a.status === 'awaiting_permission'),
+      a.closedAt === null && (a.status === 'running' || a.status === 'queued' || waitsOnOwner(a)),
   ).length;
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;

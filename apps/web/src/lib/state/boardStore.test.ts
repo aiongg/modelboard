@@ -50,6 +50,7 @@ const pickupFixture = () => {
     turnStartedAt: null,
     backgroundJobs: 0,
     backgroundTasks: [],
+    waitingPrompts: 0,
     lastActivityAt: at,
     usage: EMPTY_USAGE,
     context: { usedTokens: 200_000, maxTokens: 1_000_000 },

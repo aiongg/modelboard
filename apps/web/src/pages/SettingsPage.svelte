@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { accountRefOf } from '@modelboard/shared';
+  import { accountRefOf, waitsOnOwner } from '@modelboard/shared';
   import type {
     AccountRef,
     ConnectHubInput,
@@ -92,11 +92,7 @@
   const runningByProject = $derived.by(() => {
     const counts = new SvelteMap<ProjectId, number>();
     for (const chat of chatActivity.chats) {
-      if (
-        chat.status === 'running' ||
-        chat.status === 'queued' ||
-        chat.status === 'awaiting_permission'
-      ) {
+      if (chat.status === 'running' || chat.status === 'queued' || waitsOnOwner(chat)) {
         counts.set(chat.projectId, (counts.get(chat.projectId) ?? 0) + 1);
       }
     }

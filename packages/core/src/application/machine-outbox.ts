@@ -59,6 +59,7 @@ const runtimeOf = (row: Record<string, unknown>): AgentRuntimeFields | null => {
     turnStartedAt: text(row['turn_started_at']) as Timestamp | null,
     backgroundJobs: int(row['background_jobs']),
     backgroundTasks: parseBackgroundTasks(row['background_tasks']),
+    waitingPrompts: int(row['waiting_prompts']),
     lastActivityAt: text(row['last_activity_at']) as Timestamp | null,
     usage: {
       inputTokens: int(row['input_tokens']),

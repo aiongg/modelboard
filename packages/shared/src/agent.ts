@@ -256,6 +256,13 @@ export const Agent = z.object({
    * Defaults to empty because workers on an earlier release send agents without it.
    */
   backgroundTasks: z.array(BackgroundTask).default([]),
+  /**
+   * Permission requests and questions of the agent's live session that wait on the owner. A
+   * background sub-agent's keep waiting while the main thread's turns start and end, so `status`
+   * alone does not tell: see `waitsOnOwner`. Defaults to 0 because workers on an earlier release
+   * send agents without it.
+   */
+  waitingPrompts: z.number().int().nonnegative().default(0),
   lastActivityAt: Timestamp.nullable(),
   usage: AgentUsage,
   context: AgentContext.nullable(),
@@ -300,6 +307,7 @@ export type AgentRuntimeFields = Pick<
   | 'turnStartedAt'
   | 'backgroundJobs'
   | 'backgroundTasks'
+  | 'waitingPrompts'
   | 'lastActivityAt'
   | 'usage'
   | 'context'
@@ -313,6 +321,14 @@ export type AgentRuntimeFields = Pick<
 export const worksInBackground = (
   agent: Pick<Agent, 'status'> & { readonly backgroundJobs?: number },
 ): boolean => agent.status === 'idle' && (agent.backgroundJobs ?? 0) > 0;
+
+/**
+ * A permission request or question of the agent waits on the owner, whatever its main thread
+ * does. Workers on earlier releases report it by status only.
+ */
+export const waitsOnOwner = (
+  agent: Pick<Agent, 'status'> & { readonly waitingPrompts?: number },
+): boolean => agent.status === 'awaiting_permission' || (agent.waitingPrompts ?? 0) > 0;
 
 /** The agent's current or last turn is a handoff: no other turn started since. */
 export const isHandoffTurn = (agent: Pick<Agent, 'handoff' | 'turnStartedAt'>): boolean =>

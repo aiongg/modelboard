@@ -165,6 +165,7 @@ const chat = async (taskId: TaskId, entries: (id: AgentId) => AgentEntry[]): Pro
     turnStartedAt: null,
     backgroundJobs: 0,
     backgroundTasks: [],
+    waitingPrompts: 0,
     lastActivityAt: null,
     usage: EMPTY_USAGE,
     context: null,

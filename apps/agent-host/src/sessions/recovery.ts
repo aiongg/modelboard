@@ -23,9 +23,10 @@ export interface RecoveredAgent {
 }
 
 /**
- * Agents left mid-turn by a process that is gone go back to idle: their open permission requests
- * are denied and `notice` explains why. Returns the agents that were reset. Background jobs of
- * such a process are gone too, so their counts go back to 0 without a notice.
+ * Agents left mid-turn, or with prompts waiting on the owner, by a process that is gone go back to
+ * idle: their open permission requests are denied and `notice` explains why. Returns the agents
+ * that were reset. Background jobs of such a process are gone too, so their counts go back to 0
+ * without a notice.
  */
 export const recoverAgents = async (
   repos: Repositories,
@@ -35,20 +36,23 @@ export const recoverAgents = async (
 ): Promise<RecoveredAgent[]> => {
   const inScope = (a: Agent): boolean =>
     !scope.skip?.has(a.id) && (scope.only === undefined || a.id === scope.only);
-  const [midTurnAll, inBackgroundAll] = await Promise.all([
+  const [midTurnAll, inBackgroundAll, waitingAll] = await Promise.all([
     repos.agents.listByStatus(MID_TURN),
     repos.agents.listInBackground(),
+    repos.agents.listWithWaitingPrompts(),
   ]);
   const owners = scope.localOnly
-    ? await repos.agents.machineOf([...midTurnAll, ...inBackgroundAll].map((a) => a.id))
+    ? await repos.agents.machineOf(
+        [...midTurnAll, ...inBackgroundAll, ...waitingAll].map((a) => a.id),
+      )
     : new Map<AgentId, string | null>();
   const local = (a: Agent): boolean => (owners.get(a.id) ?? null) === null;
-  const midTurn = midTurnAll.filter(local);
+  const interrupted = new Map([...midTurnAll, ...waitingAll].map((a) => [a.id, a]));
   const inBackground = inBackgroundAll.filter(local);
   for (const agent of inBackground.filter(inScope)) {
     await records.updateRuntime(agent.id, () => ({ backgroundJobs: 0, backgroundTasks: [] }));
   }
-  const stuck = midTurn.filter(inScope);
+  const stuck = [...interrupted.values()].filter(local).filter(inScope);
   const marks = await repos.marks.listByAgents(stuck.map((a) => a.id));
   const recovered: RecoveredAgent[] = [];
   for (const agent of stuck) {
@@ -63,7 +67,7 @@ export const recoverAgents = async (
       });
       deniedRequests.push(mark.id);
     }
-    await records.setStatus(agent.id, 'idle');
+    await records.updateRuntime(agent.id, () => ({ status: 'idle', waitingPrompts: 0 }));
     await records.notice(agent.id, notice);
     recovered.push({ agent, deniedRequests });
   }

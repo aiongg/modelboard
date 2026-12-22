@@ -46,6 +46,7 @@ import type {
   Agent,
   AgentEntry,
   AgentId,
+  AgentStatus,
   EntryId,
   HostEvent,
   ItemId,
@@ -1138,6 +1139,49 @@ describe('SessionManager', () => {
     });
   });
 
+  it('counts background prompts as waiting across turns until each is settled', async () => {
+    const t = await setup();
+    const agent = await t.newAgent();
+    await t.send(agent.id, 'start a sub-agent');
+    const session = await t.turnSent(0);
+    session.emit(
+      { type: 'session', sessionId: 'sess-1' },
+      { type: 'task', taskId: 'sub', running: true },
+    );
+    const waiting = async (prompts: number, status: AgentStatus): Promise<void> => {
+      await vi.waitFor(async () => {
+        expect(await t.agentOf(agent.id)).toMatchObject({ waitingPrompts: prompts, status });
+      });
+    };
+    const first = session.spec.canUseTool(ask('Bash'));
+    await waiting(1, 'awaiting_permission');
+    session.endTurn();
+    await waiting(1, 'idle');
+
+    await t.send(agent.id, 'next');
+    await waiting(1, 'running');
+    session.endTurn();
+    await waiting(1, 'idle');
+
+    const second = session.spec.canUseTool(ask('Bash'));
+    await waiting(2, 'awaiting_permission');
+    const requests = (await t.entriesOf(agent.id)).flatMap((e) =>
+      e.kind === 'permission_request' ? [e.requestId] : [],
+    );
+    const allow = (at: number) => {
+      const id = requests[at];
+      if (id === undefined) throw new Error('no request');
+      t.manager.decidePermission(agent.id, id, { decision: 'allow' });
+    };
+    allow(0);
+    await expect(first).resolves.toEqual({ behavior: 'allow' });
+    await waiting(1, 'awaiting_permission');
+    allow(1);
+    await expect(second).resolves.toEqual({ behavior: 'allow' });
+    // The main thread had no turn when the second prompt came, so it goes back to idle.
+    await waiting(0, 'idle');
+  });
+
   it('interrupts a running turn that has agents’ messages to take in', async () => {
     const t = await setup();
     const agent = await t.newAgent();
@@ -1983,16 +2027,18 @@ describe('SessionManager', () => {
     await t.repos.agents.updateRuntime(agent.id, { ...agent, status: 'awaiting_permission' }, now);
     const between = await t.newAgent();
     await t.repos.agents.updateRuntime(between.id, { ...between, backgroundJobs: 2 }, now);
-    await t.repos.marks.insert({
-      id: 'p1' as EntryId,
-      agentId: agent.id,
-      kind: 'permission_request',
+    const asking = await t.newAgent();
+    await t.repos.agents.updateRuntime(asking.id, { ...asking, waitingPrompts: 1 }, now);
+    const pending = (id: string, agentId: AgentId) => ({
+      id: id as EntryId,
+      agentId,
+      kind: 'permission_request' as const,
       sessionOrdinal: null,
       afterEntryId: null,
       claudeUuid: null,
       blockIndex: null,
       data: {
-        requestId: 'p1',
+        requestId: id,
         toolName: 'Bash',
         input: {},
         title: null,
@@ -2001,9 +2047,17 @@ describe('SessionManager', () => {
       },
       createdAt: now,
     });
-    expect(
-      await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.'),
-    ).toHaveLength(1);
+    await t.repos.marks.insert(pending('p1', agent.id));
+    await t.repos.marks.insert(pending('p2', asking.id));
+    const recovered = await recoverAgents(t.repos, t.records, 'Interrupted: agent host restarted.');
+    expect(new Map(recovered.map((r) => [r.agent.id, r.deniedRequests]))).toEqual(
+      new Map([
+        [agent.id, ['p1']],
+        [asking.id, ['p2']],
+      ]),
+    );
+    // Idle, but a background sub-agent's prompt waited.
+    expect(await t.agentOf(asking.id)).toMatchObject({ status: 'idle', waitingPrompts: 0 });
     expect((await t.agentOf(agent.id)).status).toBe('idle');
     // Its process is gone, so are its background jobs; it was not mid-turn, so no notice.
     expect((await t.agentOf(between.id)).backgroundJobs).toBe(0);

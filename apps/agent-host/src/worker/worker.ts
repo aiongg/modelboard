@@ -193,9 +193,14 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     forkTranscript,
     restoreContext: (agent) => buildRestoreContext(deps.repos, transcripts, agent),
   });
-  // A count left by an earlier worker counts jobs of a session that is gone.
-  if ((await records.get(agentId)).backgroundJobs > 0) {
-    await records.updateRuntime(agentId, () => ({ backgroundJobs: 0, backgroundTasks: [] }));
+  // Counts left by an earlier worker count jobs and prompts of a session that is gone.
+  const left = await records.get(agentId);
+  if (left.backgroundJobs > 0 || left.waitingPrompts > 0) {
+    await records.updateRuntime(agentId, () => ({
+      backgroundJobs: 0,
+      backgroundTasks: [],
+      waitingPrompts: 0,
+    }));
   }
 
   const streams = new Set<ServerResponse>();

@@ -270,6 +270,7 @@ describe('api', () => {
         turnStartedAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
         backgroundJobs: 0,
         backgroundTasks: [],
+        waitingPrompts: 0,
         lastActivityAt: lastActivityAt === null ? null : Timestamp.parse(lastActivityAt),
         usage: EMPTY_USAGE,
         context: null,

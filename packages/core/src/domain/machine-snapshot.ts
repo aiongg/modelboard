@@ -46,6 +46,7 @@ export const SNAPSHOT_TABLES = [
       'turn_started_at',
       'background_jobs',
       'background_tasks',
+      'waiting_prompts',
       'input_tokens',
       'output_tokens',
       'cache_read_tokens',

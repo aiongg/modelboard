@@ -20,6 +20,7 @@ describe('chatState', () => {
     expect(chatState({ status: 'running' })).toBe('working');
     expect(chatState({ status: 'queued' })).toBe('working');
     expect(chatState({ status: 'awaiting_permission', backgroundJobs: 1 })).toBe('asks');
+    expect(chatState({ status: 'idle', backgroundJobs: 1, waitingPrompts: 1 })).toBe('asks');
     for (const status of ['idle', 'error'] as const) {
       expect(chatState({ status })).toBe('idle');
     }

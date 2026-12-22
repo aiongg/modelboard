@@ -73,6 +73,7 @@ const chat = async (taskId: TaskId | null, more: Partial<Agent> = {}): Promise<A
     turnStartedAt: null,
     backgroundJobs: 0,
     backgroundTasks: [],
+    waitingPrompts: 0,
     lastActivityAt: now,
     usage: EMPTY_USAGE,
     context: null,

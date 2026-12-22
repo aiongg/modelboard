@@ -15,6 +15,7 @@ import {
   TASK_FEED_CHATS_MAX,
   TASK_JOURNAL_PAGE,
   TASK_LABELS_MAX,
+  waitsOnOwner,
 } from '@modelboard/shared';
 import type {
   TaskCatchupHead,
@@ -108,7 +109,9 @@ const sessionOf = async (r: Repositories, actor: Actor): Promise<Agent | undefin
   isSession(actor) ? r.agents.findById(actor) : undefined;
 
 /** Statuses of a session that is doing something: after a merge, only the newest may. */
-const BUSY: ReadonlySet<AgentStatus> = new Set(['running', 'queued', 'awaiting_permission']);
+const BUSY: ReadonlySet<AgentStatus> = new Set(['running', 'queued']);
+
+const isBusy = (session: Agent): boolean => BUSY.has(session.status) || waitsOnOwner(session);
 
 /**
  * A retried merge's `stop`: the sessions the merge brought from `source` that are still busy,
@@ -128,7 +131,7 @@ const stopAgain = async (
   const moved = line?.payload['sessions'];
   if (!Array.isArray(moved)) return [];
   return current
-    .filter((s) => moved.includes(s.id) && BUSY.has(s.status) && s.id !== actor)
+    .filter((s) => moved.includes(s.id) && isBusy(s) && s.id !== actor)
     .map((s) => s.id);
 };
 
@@ -247,6 +250,7 @@ export const feedAgent = (agent: Agent): FeedAgent => ({
   status: agent.status,
   turnStartedAt: agent.turnStartedAt,
   backgroundJobs: agent.backgroundJobs,
+  waitingPrompts: agent.waitingPrompts,
   lastActivityAt: agent.lastActivityAt,
   closedAt: agent.closedAt,
   createdAt: agent.createdAt,
@@ -1165,9 +1169,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
           const agent: Agent = { ...s, taskId: target.id, updatedAt: now };
           out.push({ projectId: source.projectId, event: { type: 'agent.upserted', agent } });
         }
-        const stop = sourceSessions
-          .filter((s) => BUSY.has(s.status) && s.id !== actor)
-          .map((s) => s.id);
+        const stop = sourceSessions.filter((s) => isBusy(s) && s.id !== actor).map((s) => s.id);
 
         // Cards. The target's brief is its first note: the source's notes go after it.
         const briefAt = targetNotes[0]?.createdAt;

@@ -8,6 +8,7 @@ import {
   PEER_RATE,
   TASK_TOOL_NAMES,
   taskKey,
+  waitsOnOwner,
 } from '@modelboard/shared';
 import type {
   Agent,
@@ -61,7 +62,7 @@ const IDLE_QUOTE_MAX = 300;
 /** How much of a done sub-task's summary its line in the digest shows. */
 const DONE_LINE_MAX = 160;
 /** Session statuses that mean a sub-task is still being worked on. */
-const WORKING: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'];
+const WORKING: readonly AgentStatus[] = ['running', 'queued'];
 
 /** One idle period of a session: it ends when a turn starts and `lastActivityAt` moves. */
 const idleKey = (agent: Agent): string => `idle:${agent.id}@${agent.lastActivityAt ?? ''}`;
@@ -157,6 +158,7 @@ export class TaskRouter {
       const now = (this.#d.now ?? Date.now)();
       const idle = (await repos.agents.listByStatus(['idle'])).filter((a) => {
         if (a.taskId === null || a.closedAt !== null || a.backgroundJobs > 0) return false;
+        if (waitsOnOwner(a)) return false;
         const ended = a.lastActivityAt === null ? NaN : Date.parse(a.lastActivityAt);
         return ended <= now - IDLE_NOTICE_MS && ended > now - IDLE_LOOKBACK_MS;
       });
@@ -559,7 +561,9 @@ export class TaskRouter {
     const sessions = await agents.listByTasks(open.map((t) => t.id));
     // A session that has not run a turn yet was just started (a dependent of the closed task).
     return sessions.some(
-      (s) => s.closedAt === null && (WORKING.includes(s.status) || s.lastActivityAt === null),
+      (s) =>
+        s.closedAt === null &&
+        (WORKING.includes(s.status) || waitsOnOwner(s) || s.lastActivityAt === null),
     );
   }
 

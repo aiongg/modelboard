@@ -282,6 +282,7 @@ export class AgentsStore {
     return agentActivity({
       status: agent.status,
       backgroundJobs: agent.backgroundJobs,
+      waitingPrompts: agent.waitingPrompts,
       lastActivityAt: newsEndedAt(agent),
       seenAt: this.seenAt(agent.id),
       pendingPermission: hasPendingPermission(this.entries.get(agent.id) ?? []),

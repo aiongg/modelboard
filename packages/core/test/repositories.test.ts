@@ -599,6 +599,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       turnStartedAt: time(n),
       backgroundJobs: n,
       backgroundTasks: [],
+      waitingPrompts: n,
       lastActivityAt: time(n),
       usage: {
         inputTokens: n,
@@ -650,6 +651,7 @@ describe.each(testDialects)('repositories on %s', (dialect) => {
       [2, '/c'],
     ]);
     expect(once.agent.backgroundJobs).toBe(2);
+    expect(once.agent.waitingPrompts).toBe(2);
     expect(await rowsAfter([ops, ops])).toEqual(once);
     for (const [end, start] of [
       [3, 0],

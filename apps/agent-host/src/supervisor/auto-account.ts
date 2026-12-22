@@ -18,6 +18,7 @@ import {
   resolveAccountRef,
   sameAccount,
   toTimestamp,
+  waitsOnOwner,
 } from '@modelboard/shared';
 import type {
   Account,
@@ -47,7 +48,9 @@ const SAME_RESET_MS = 10 * 60_000;
 /** A window used this much can be the one a limit is about; readings lag a little. */
 const NEAR_LIMIT_PERCENT = 90;
 /** A chat in one of these has a turn under way or waiting: it finishes where it is. */
-const BUSY: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'];
+const BUSY: readonly AgentStatus[] = ['running', 'queued'];
+
+const isBusy = (agent: Agent): boolean => BUSY.includes(agent.status) || waitsOnOwner(agent);
 /** Tasks stalled at the usage limit longer ago than this are left alone: a week has reset. */
 const STALL_LOOKBACK_MS = 8 * 24 * 3600_000;
 
@@ -291,7 +294,7 @@ export class AutoAccount {
     const snapshots = new Map<MachineId | null, Snapshot | undefined>();
     for (const task of tasks) {
       const session = sessions.filter((a) => a.taskId === task.id && a.closedAt === null).at(-1);
-      if (!session || BUSY.includes(session.status) || this.#retrying.has(session.id)) continue;
+      if (!session || isBusy(session) || this.#retrying.has(session.id)) continue;
       const machineId = await this.#machineOf(session);
       if (machineId === undefined) continue;
       // A machine that can't be reached is tried again at the next check.
@@ -388,7 +391,7 @@ export class AutoAccount {
   /** The chat and its computer, when the automatic account may move it: between turns. */
   async #movable(agentId: AgentId): Promise<{ agent: Agent; machineId: MachineId | null } | null> {
     const agent = await this.#d.repos.agents.findById(agentId);
-    if (!agent || BUSY.includes(agent.status)) return null;
+    if (!agent || isBusy(agent)) return null;
     const machineId = await this.#machineOf(agent);
     return machineId === undefined ? null : { agent, machineId };
   }

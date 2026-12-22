@@ -3,6 +3,7 @@ import {
   APPROVAL_OPTION_IDS,
   CATCHUP_TEXT_MAX,
   deriveTaskStatus,
+  waitsOnOwner,
   isHandoffTurn,
   NOTE_TEXT_MAX,
   newItemId,
@@ -260,13 +261,15 @@ export class TaskSessions {
         repos.asks.listByTasks(ids, false),
         repos.agents.listByTasks(ids),
       ]);
-      // Only a session still on its turn can have a request pending.
-      const onTurn = new Set(sessions.filter((s) => MID_TURN.includes(s.status)).map((s) => s.id));
+      // Only a session on its turn or with waiting prompts can have a request pending.
+      const mayWait = new Set(
+        sessions.filter((s) => MID_TURN.includes(s.status) || waitsOnOwner(s)).map((s) => s.id),
+      );
       const asking = asks.filter(
         (a) =>
           (a.kind === 'approval' || a.kind === 'question') &&
           a.sessionId !== null &&
-          (a.answer === null || onTurn.has(a.sessionId)),
+          (a.answer === null || mayWait.has(a.sessionId)),
       );
       const marks = await repos.marks.listByAgents([
         ...new Set(asking.flatMap((a) => (a.sessionId === null ? [] : [a.sessionId]))),
@@ -316,7 +319,8 @@ export class TaskSessions {
     try {
       const now = Date.parse(clock.now());
       const working = (await repos.agents.listByStatus(['running'])).filter(
-        (a) => a.taskId !== null && a.closedAt === null,
+        // One that waits on the owner is not quiet by itself.
+        (a) => a.taskId !== null && a.closedAt === null && !waitsOnOwner(a),
       );
       const ids = new Set(working.map((a) => a.id));
       for (const id of this.#lastOutput.keys()) if (!ids.has(id)) this.#lastOutput.delete(id);

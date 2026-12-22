@@ -1899,6 +1899,7 @@ export class SessionManager {
         interrupted: error === null,
       });
       state.live = null;
+      this.#d.broker.denyAll(agentId, 'The session ended.');
       state.tasks.clear();
       state.tasksLookedUp.clear();
       if (state.progressTimer) clearTimeout(state.progressTimer);
@@ -2007,6 +2008,8 @@ export class SessionManager {
     const live = state.live;
     if (!live) return;
     state.live = null;
+    // Nobody could take an answer any more.
+    this.#d.broker.denyAll(agentId, 'The session ended.');
     state.tasks.clear();
     this.#writeJobs(agentId, state);
     state.busy = false;
@@ -2022,6 +2025,10 @@ export class SessionManager {
       state.idleTimer = null;
       // Closing the session would kill its work: its own turn and background tasks re-arm this.
       if (state.phase !== 'idle' || state.unprompted || state.tasks.size > 0) return;
+      if (this.#d.broker.hasPending(agentId)) {
+        this.#armIdle(agentId, state);
+        return;
+      }
       this.#d.logger.debug({ agentId }, 'closing idle session');
       this.#closeLive(agentId, state);
     }, this.#d.idleTimeoutMs);
