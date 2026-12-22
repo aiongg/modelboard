@@ -378,6 +378,7 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
         totals: r.totals,
         subagents: r.subagents,
         days: r.days,
+        hours: r.hours,
         models: r.models,
         accounts: [...accountRows].map(([name, usage]) => ({ name, usage })).sort(byTokens),
         projects: [...projectRows.values()].sort(byTokens),

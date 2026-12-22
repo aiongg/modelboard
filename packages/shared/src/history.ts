@@ -405,6 +405,17 @@ export const HistoryUsageDay = z.object({
 });
 export type HistoryUsageDay = z.infer<typeof HistoryUsageDay>;
 
+/** The tokens of one hour's calls, every machine and device agreeing on which hour that is. */
+export const HistoryUsageHour = z.object({
+  /** Its start, a UTC instant. */
+  hour: Timestamp,
+  /** Tokens, not dollars, by kind. */
+  tokens: HistoryCostByKind,
+  /** Tokens by model family, as in a day. */
+  families: z.record(z.string(), z.number()),
+});
+export type HistoryUsageHour = z.infer<typeof HistoryUsageHour>;
+
 const ModelUsage = z.object({ model: z.string(), usage: HistoryUsageCost });
 
 export const HistoryUsageResponse = z.object({
@@ -416,6 +427,11 @@ export const HistoryUsageResponse = z.object({
   subagents: HistoryUsageCost,
   /** Days with calls, oldest first. */
   days: z.array(HistoryUsageDay),
+  /**
+   * Hours with calls around the range's last day (3 days before to 1 after), oldest first;
+   * none from a machine on a release without them.
+   */
+  hours: z.array(HistoryUsageHour).default([]),
   /** Most tokens first, in every list. `unknown` for a model or type not recorded. */
   models: z.array(ModelUsage),
   /** By account name here; `unknown` for one this machine doesn't have. */
