@@ -43,7 +43,9 @@ describe('account labels', () => {
 
 describe('simultaneous agents limits', () => {
   it('are unset in settings from before they existed', () => {
-    const { maxRunningAgents: _, machineMaxRunningAgents: __, ...old } = DEFAULT_SETTINGS;
+    const old: Partial<Settings> = { ...DEFAULT_SETTINGS };
+    delete old.maxRunningAgents;
+    delete old.machineMaxRunningAgents;
     expect(Settings.parse(old)).toMatchObject({
       maxRunningAgents: null,
       machineMaxRunningAgents: {},
