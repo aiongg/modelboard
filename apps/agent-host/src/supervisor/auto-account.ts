@@ -255,7 +255,14 @@ export class AutoAccount {
     if (this.#retrying.has(agentId)) return;
     this.#retrying.add(agentId);
     try {
-      if (!there && !(await this.#apply(agentId, move, snapshot))) return;
+      if (there) {
+        // Nothing changes, but the worker holds messages after a limit until the host has decided.
+        const agent = await this.#d.repos.agents.findById(agentId);
+        if (!agent) return;
+        const { model, effort, account } = agent;
+        const config = { model, effort, account };
+        await this.#d.supervisor.reloadConfig(agentId, { before: config, after: config });
+      } else if (!(await this.#apply(agentId, move, snapshot))) return;
       await this.#d.supervisor.sendMessage(agentId, {
         messageId: newMessageId(),
         text: continueAfterLimit(label(snapshot, move.from), label(snapshot, move.to)),

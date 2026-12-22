@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [svelte()],
+  // Tests that mount a component need Svelte's browser build; Vitest picks the server one.
+  ...(process.env['VITEST'] && { resolve: { conditions: ['browser'] } }),
   server: {
     host: '127.0.0.1',
     port: 8520,
