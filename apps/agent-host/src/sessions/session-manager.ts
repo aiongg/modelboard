@@ -62,6 +62,7 @@ import type { ProxiedMcpServer } from '../tools/mcp.ts';
 import { quotedAgentMessage, quotedOwnerMessage } from '../tools/peer-text.ts';
 import { answersIn } from './permission-broker.ts';
 import type { PermissionBroker, SettledBy } from './permission-broker.ts';
+import { readsOwnOutput } from './own-output.ts';
 import { anchorAtEnd } from './session-files.ts';
 import { readLocalSettings } from '../runtime/local-settings.ts';
 import {
@@ -1422,10 +1423,15 @@ export class SessionManager {
         tools: this.#d.toolsFor(agentId),
         mcpServers: (await this.#d.mcpFor?.(agentId)) ?? [],
         usageBaseline: resume === null ? null : agent.usage,
-        canUseTool: (ask) =>
-          protocol === null
+        canUseTool: async (ask) => {
+          if (await readsOwnOutput(ask, marker)) {
+            this.#d.logger.info({ agentId }, 'allowed a read of saved command output');
+            return { behavior: 'allow' };
+          }
+          return protocol === null
             ? broker.request(agentId, ask, { anchor: this.#permissionAnchor(ask) })
-            : this.#taskPermission(agentId, ask),
+            : this.#taskPermission(agentId, ask);
+        },
         onStop: protocol === null ? null : (check) => protocol.checkStop(check),
         localSettings,
       },
