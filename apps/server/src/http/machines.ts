@@ -6,6 +6,7 @@ import { ProjectId, UpdateMachineInput } from '@modelboard/shared';
 import type { ListMachinesResponse, MachineSummary } from '@modelboard/shared';
 import express from 'express';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { AgentHostClient } from '../agent-host/client.ts';
 import { endToEndHeaders } from '../machines/link-protocol.ts';
 import type { MachineLinks } from '../machines/machine-links.ts';
 import type { MachineMoves } from '../machines/move.ts';
@@ -233,7 +234,12 @@ const MOVE_ROUTE = /^\/([^/?]+)\/move(\/preview)?(?:\?|$)/;
  * and `GET /<id>/move/preview` and `POST /<id>/move` preview and start the move of its data here.
  */
 export const machinesHandler =
-  (links: MachineLinks, moves: MachineMoves, updates: MachineUpdates): RequestHandler =>
+  (
+    links: MachineLinks,
+    moves: MachineMoves,
+    updates: MachineUpdates,
+    host: Pick<AgentHostClient, 'defaultMaxRunningAgents'>,
+  ): RequestHandler =>
   (req, res, next) => {
     const url = req.url;
     const move = MOVE_ROUTE.exec(url);
@@ -272,11 +278,18 @@ export const machinesHandler =
       links.registry
         .list()
         .then(async (machines) => {
-          await updates.refresh(machines.map((m) => m.id));
+          const [defaultMaxRunningAgents] = await Promise.all([
+            host.defaultMaxRunningAgents(),
+            updates.refresh(machines.map((m) => m.id)),
+          ]);
           const { id, time } = links.hubRelease;
           const body: ListMachinesResponse = {
             machines: machines.map((machine) => summary(links, moves, updates, machine)),
-            hub: { release: id, ...(time !== null && { releaseTime: time }) },
+            hub: {
+              release: id,
+              ...(time !== null && { releaseTime: time }),
+              ...(defaultMaxRunningAgents !== null && { defaultMaxRunningAgents }),
+            },
           };
           res.json(body);
         })

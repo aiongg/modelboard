@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { defaultSocketPath, isPostgresUrl, secretKeyFilePath } from '@modelboard/core';
 import type { DatabaseConfig } from '@modelboard/core';
-import { untildify } from '@modelboard/shared';
+import { DEFAULT_MAX_RUNNING_AGENTS, untildify } from '@modelboard/shared';
 import { z } from 'zod';
 
 /** The repo root in development, the release folder when built (`apps/agent-host/dist`). */
@@ -55,7 +55,8 @@ const EnvSchema = z.object({
     .int()
     .min(1)
     .default(15 * 60),
-  MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(20),
+  /** This computer's limit while the settings give none (`Settings.maxRunningAgents`). */
+  MAX_RUNNING_AGENTS: z.coerce.number().int().min(1).default(DEFAULT_MAX_RUNNING_AGENTS),
   /** Turns wait in `queued` while MemAvailable is below this. */
   MIN_FREE_MEMORY: Size.default('4G'),
   /**

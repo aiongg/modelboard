@@ -331,7 +331,17 @@ export type UpdateMachineInput = z.input<typeof UpdateMachineInput>;
 export const ListMachinesResponse = z.object({
   machines: z.array(MachineSummary),
   /** The release this instance, the hub, runs: `dev` from a checkout. */
-  hub: z.object({ release: z.string(), releaseTime: z.number().optional() }).optional(),
+  hub: z
+    .object({
+      release: z.string(),
+      releaseTime: z.number().optional(),
+      /**
+       * Agents that may work at once on this computer while its settings give no limit; absent
+       * while its agent host cannot be asked.
+       */
+      defaultMaxRunningAgents: z.number().optional(),
+    })
+    .optional(),
 });
 export type ListMachinesResponse = z.infer<typeof ListMachinesResponse>;
 

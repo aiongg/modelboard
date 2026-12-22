@@ -37,6 +37,10 @@ export class UnavailableAgentHostClient implements AgentHostClient {
     return Promise.resolve(false);
   }
 
+  defaultMaxRunningAgents(): Promise<number | null> {
+    return Promise.resolve(null);
+  }
+
   subscribe(_listener: (event: HostEvent) => void): () => void {
     return () => undefined;
   }

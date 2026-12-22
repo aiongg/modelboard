@@ -57,6 +57,12 @@ export type CodeWidth = z.infer<typeof CodeWidth>;
 export const codeWidthColumns = (width: CodeWidth): number | null =>
   width === 'none' ? null : Number(width);
 
+/** Turns a machine runs at once when nothing sets its limit. */
+export const DEFAULT_MAX_RUNNING_AGENTS = 20;
+export const MAX_RUNNING_AGENTS_MAX = 200;
+/** How many agents may be in a turn at once on one machine; further turns wait as `queued`. */
+export const MaxRunningAgents = z.number().int().min(1).max(MAX_RUNNING_AGENTS_MAX);
+
 const SettingsFields = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
@@ -110,6 +116,13 @@ const SettingsFields = z.object({
   accountLabels: z.record(AccountRef, AccountLabel),
   /** Manual project grouping, by project id; kept on the hub and read for every machine. */
   projectLinks: z.record(ProjectId, ProjectLink),
+  /** This computer's limit; null: the agent host's `MAX_RUNNING_AGENTS`. */
+  maxRunningAgents: MaxRunningAgents.nullable(),
+  /**
+   * Limits of the machines whose agents this computer runs, by machine id; one that is not
+   * listed has `DEFAULT_MAX_RUNNING_AGENTS`.
+   */
+  machineMaxRunningAgents: z.record(MachineId, MaxRunningAgents),
 });
 
 /**
@@ -123,6 +136,8 @@ export const Settings = SettingsFields.extend({
   codeWidth: CodeWidth.default('100'),
   accountLabels: z.record(AccountRef, AccountLabel).default({}),
   projectLinks: z.record(ProjectId, ProjectLink).default({}),
+  maxRunningAgents: MaxRunningAgents.nullable().default(null),
+  machineMaxRunningAgents: z.record(MachineId, MaxRunningAgents).default({}),
   /**
    * Each paired machine's automatic account, by machine id: what `defaultAccount` is for this
    * computer. The agent host keeps it while `autoAccount` is on; the owner never sets it.
@@ -149,16 +164,19 @@ export const DEFAULT_SETTINGS: Settings = {
   accountLabels: {},
   projectLinks: {},
   machineAccounts: {},
+  maxRunningAgents: null,
+  machineMaxRunningAgents: {},
 };
 
 /**
- * Changes the fields it names. `accountLabels` changes only the accounts it names: a label sets
- * one, null removes it.
+ * Changes the fields it names. Records change only the entries they name: a value sets one, null
+ * removes it.
  */
 export const UpdateSettingsPatch = SettingsFields.partial()
   .extend({
     accountLabels: z.record(AccountRef, AccountLabel.nullable()).optional(),
     projectLinks: z.record(ProjectId, ProjectLink.nullable()).optional(),
+    machineMaxRunningAgents: z.record(MachineId, MaxRunningAgents.nullable()).optional(),
   })
   .strict()
   .refine((patch) => Object.keys(patch).length > 0, {
@@ -166,20 +184,29 @@ export const UpdateSettingsPatch = SettingsFields.partial()
   });
 export type UpdateSettingsPatch = z.infer<typeof UpdateSettingsPatch>;
 
+/** `current` with the patch's entries set, and those it gives as null removed. */
+const mergeEntries = (
+  current: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
+  );
+
 export const applySettingsPatch = (current: Settings, patch: UpdateSettingsPatch): Settings => {
-  const { accountLabels, projectLinks, ...fields } = patch;
+  const { accountLabels, projectLinks, machineMaxRunningAgents, ...fields } = patch;
   const next: Record<string, unknown> = { ...current };
   for (const [key, value] of Object.entries(fields)) if (value !== undefined) next[key] = value;
   if (accountLabels !== undefined) {
-    const merged = { ...current.accountLabels, ...accountLabels };
-    next['accountLabels'] = Object.fromEntries(
-      Object.entries(merged).filter(([, label]) => label !== null),
-    );
+    next['accountLabels'] = mergeEntries(current.accountLabels, accountLabels);
   }
   if (projectLinks !== undefined) {
-    const merged = { ...current.projectLinks, ...projectLinks };
-    next['projectLinks'] = Object.fromEntries(
-      Object.entries(merged).filter(([, link]) => link !== null),
+    next['projectLinks'] = mergeEntries(current.projectLinks, projectLinks);
+  }
+  if (machineMaxRunningAgents !== undefined) {
+    next['machineMaxRunningAgents'] = mergeEntries(
+      current.machineMaxRunningAgents,
+      machineMaxRunningAgents,
     );
   }
   return next as Settings;

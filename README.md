@@ -75,7 +75,7 @@ Agents can list, read and message agents on other instances. The hub's agents re
 
 | Variable             | Default | Meaning                                             |
 | -------------------- | ------- | --------------------------------------------------- |
-| `MAX_RUNNING_AGENTS` | 20      | Turns running at once                               |
+| `MAX_RUNNING_AGENTS` | 20      | Turns running at once on this computer (see below)  |
 | `MIN_FREE_MEMORY`    | `4G`    | Turns stay queued while available memory is lower   |
 | `WORKER_MEMORY_MAX`  | `4G`    | Memory limit of each agent's unit                   |
 | `WORKER_MODE`        |         | `systemd`, or `detached` (the default on macOS)     |
@@ -86,6 +86,8 @@ Agents can list, read and message agents on other instances. The hub's agents re
 | `CLAUDE_ACCOUNT_CMD` |         | Optional command that lists several Claude accounts |
 | `DEV_ALLOWED_HOSTS`  |         | Extra hosts the dev server accepts                  |
 | `BUILD_WRAPPER`      |         | Command the deploy script runs the build under      |
+
+A limit set in the app under Settings → Machines ("Simultaneous agents") takes precedence over `MAX_RUNNING_AGENTS` and applies without a restart. Each linked machine has its own limit there, 20 unless set; the hub's `MAX_RUNNING_AGENTS` does not apply to it.
 
 The first nine belong to the agent host's environment; the server reads `GH_BIN` too. Server settings are in `apps/server/.env.example`.
 
