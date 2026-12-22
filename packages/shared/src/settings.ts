@@ -63,6 +63,12 @@ export const MAX_RUNNING_AGENTS_MAX = 200;
 /** How many agents may be in a turn at once on one machine; further turns wait as `queued`. */
 export const MaxRunningAgents = z.number().int().min(1).max(MAX_RUNNING_AGENTS_MAX);
 
+/** A session is reminded again each time its context grows by this much past the threshold. */
+export const HANDOFF_REMINDER_STEP = 50_000;
+export const HANDOFF_REMINDER_MIN_TOKENS = 50_000;
+export const DEFAULT_REMIND_BUSY_ABOVE_TOKENS = 250_000;
+const RemindBusyAboveTokens = z.number().int().min(HANDOFF_REMINDER_MIN_TOKENS).nullable();
+
 const SettingsFields = z.object({
   defaultModel: ModelId,
   defaultEffort: Effort,
@@ -104,6 +110,11 @@ const SettingsFields = z.object({
     .min(1)
     .max(7 * 24 * 60),
   /**
+   * A session at work whose context reaches this is asked, between tool calls, to reach a
+   * stopping point and hand off, and again at each further `HANDOFF_REMINDER_STEP`; null: never.
+   */
+  remindBusyAboveTokens: RemindBusyAboveTokens,
+  /**
    * What a handoff turn sends, automatic or asked for, e.g. a slash command; empty: the built-in
    * instruction (`handoffInstruction`).
    */
@@ -133,6 +144,7 @@ export const Settings = SettingsFields.extend({
   newChatFullPercent: z.number().min(1).max(100).default(98),
   chatFullPercent: z.number().min(1).max(100).default(99),
   handoffAboveTokens: z.number().int().min(0).default(200_000),
+  remindBusyAboveTokens: RemindBusyAboveTokens.default(DEFAULT_REMIND_BUSY_ABOVE_TOKENS),
   codeWidth: CodeWidth.default('100'),
   accountLabels: z.record(AccountRef, AccountLabel).default({}),
   projectLinks: z.record(ProjectId, ProjectLink).default({}),
@@ -158,6 +170,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coldContextTokens: 150_000,
   autoHandoff: true,
   handoffAfterMinutes: 50,
+  remindBusyAboveTokens: DEFAULT_REMIND_BUSY_ABOVE_TOKENS,
   handoffInstruction: '',
   windowSize: 'medium',
   codeWidth: '100',
