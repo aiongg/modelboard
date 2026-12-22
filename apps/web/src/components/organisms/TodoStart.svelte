@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import Markdown from '../atoms/Markdown.svelte';
   import Composer from '../molecules/Composer.svelte';
 
@@ -13,9 +14,19 @@
     onDraft: (text: string) => void;
     /** Starts the chat with the text as its first message after the packet. */
     onStart: (text: string) => void;
+    /** Right above the message box. */
+    aboveComposer?: Snippet | undefined;
   }
 
-  let { brief, briefChanged = null, hint, draft, onDraft, onStart }: Props = $props();
+  let {
+    brief,
+    briefChanged = null,
+    hint,
+    draft,
+    onDraft,
+    onStart,
+    aboveComposer,
+  }: Props = $props();
 </script>
 
 <div class="todo">
@@ -29,6 +40,7 @@
     <p class="none">{hint}</p>
   </div>
   <div class="footer">
+    {@render aboveComposer?.()}
     <Composer
       running={false}
       compact={false}
@@ -93,6 +105,7 @@
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
+    gap: var(--space-2);
     min-height: 0;
     padding: var(--space-2) var(--space-3) var(--keyboard-safe-bottom, 0px);
     border-top: 1px solid var(--color-border);
