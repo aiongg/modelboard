@@ -21,6 +21,7 @@ import {
   MCP_TOOLS_TOOL,
   McpCallArgs,
   OPEN_SUBTASK_TOOL,
+  REMIND_BUSY_ABOVE_TOOL,
   QUESTION_ANSWERS_PROTOCOL,
   WORKER_PROTOCOL_VERSION,
   MESSAGE_CONFIG_PROTOCOL,
@@ -883,6 +884,11 @@ export class WorkerSupervisor implements LinkCommands {
     if (name === OPEN_SUBTASK_TOOL) {
       const key = await openSubtaskKey(repos, logger, link.agentId);
       await this.#returnTool(link, callId, { text: key ?? '' });
+      return;
+    }
+    if (name === REMIND_BUSY_ABOVE_TOOL) {
+      const above = (await repos.settings.get()).remindBusyAboveTokens;
+      await this.#returnTool(link, callId, { text: above === null ? '' : String(above) });
       return;
     }
     if (name === MCP_TOOLS_TOOL || name === MCP_CALL_TOOL) {

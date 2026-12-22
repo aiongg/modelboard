@@ -24,6 +24,13 @@ export const RUNNER_SIGNALS_PROTOCOL = 6;
 export const OPEN_SUBTASK_TOOL = '__open_subtask';
 
 /**
+ * The reserved tool name with which a worker on a machine asks for the `remindBusyAboveTokens`
+ * setting, which the hub holds: the number as text, or empty for no reminders. After an error
+ * (a host that does not know the name) the worker sends no reminder.
+ */
+export const REMIND_BUSY_ABOVE_TOOL = '__remind_busy_above';
+
+/**
  * The reserved tool names of MCP proxying. A worker asks the host which upstream tools its agent
  * may use (`MCP_TOOLS_TOOL`, answered with an `McpToolsReply` as JSON text) and forwards each
  * call (`MCP_CALL_TOOL`, with `McpCallArgs`). A host that does not know the names answers with

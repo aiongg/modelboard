@@ -2115,6 +2115,41 @@ describe('sessions on a task', () => {
     expect(t.signals).toEqual([]);
   });
 
+  it('reminds a long turn between tool calls, following the setting, but not a handoff turn', async () => {
+    const t = await setup();
+    const { agent } = await onTask(t);
+    await t.send(agent.id, 'go on');
+    const session = await t.turnSent(0);
+    session.emit({ type: 'session', sessionId: 'sess-1' });
+    const afterTools = () => session.spec.afterTools(['Bash']);
+    session.emit({ type: 'context', usedTokens: 240_000 });
+    expect(await afterTools()).toBeNull();
+    session.emit({ type: 'context', usedTokens: 251_000 });
+    expect(await afterTools()).toContain('call the handoff tool');
+    expect(await afterTools()).toBeNull();
+
+    session.emit({ type: 'context', usedTokens: 301_000 });
+    await t.useCases.settings.updateSettings({ remindBusyAboveTokens: null });
+    expect(await afterTools()).toBeNull();
+    await t.useCases.settings.updateSettings({ remindBusyAboveTokens: 300_000 });
+    expect(await afterTools()).toContain('301k tokens');
+
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+    await t.manager.sendMessage(agent.id, {
+      messageId: newMessageId(),
+      text: 'Hand off',
+      attachments: [],
+      source: 'user',
+      handoff: true,
+    });
+    await t.turnSent(0, 2);
+    session.emit({ type: 'context', usedTokens: 360_000 });
+    expect(await afterTools()).toBeNull();
+    session.endTurn();
+    await t.statusIs(agent.id, 'idle');
+  });
+
   it('hands off: the session ends and the next one starts on the same task', async () => {
     const t = await setup();
     const { task, agent } = await onTask(t);
