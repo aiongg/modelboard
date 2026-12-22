@@ -65,6 +65,29 @@ let ids = 0;
 const newId = () => `id-${String(++ids)}`;
 
 describe('SdkNormalizer', () => {
+  it('reports the main conversation’s context from its requests, not a subagent’s', () => {
+    const request = (cacheRead: number, parent: string | null) =>
+      sdk({
+        type: 'assistant',
+        message: {
+          id: 'msg_1',
+          role: 'assistant',
+          content: [],
+          usage: {
+            input_tokens: 5,
+            output_tokens: 20,
+            cache_read_input_tokens: cacheRead,
+            cache_creation_input_tokens: 300,
+          },
+        },
+        parent_tool_use_id: parent,
+      });
+    const out = run(new SdkNormalizer(newId), [request(250_000, null), request(9_000, 'toolu_1')]);
+    expect(out.filter((o) => o.type === 'context')).toEqual([
+      { type: 'context', usedTokens: 250_325 },
+    ]);
+  });
+
   it('maps a turn with streamed text, thinking, a tool call and its result', () => {
     const out = run(new SdkNormalizer(newId), [
       sdk({ type: 'system', subtype: 'init' }),

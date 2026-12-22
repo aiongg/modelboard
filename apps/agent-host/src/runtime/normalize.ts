@@ -32,11 +32,13 @@ const ZERO: AgentUsage = {
 const USAGE_KEYS = Object.keys(ZERO) as (keyof AgentUsage)[];
 
 /** What a model request read and wrote: the conversation's size once it is answered. */
-const contextTokens = (usage: SDKAssistantMessage['message']['usage']): number =>
-  usage.input_tokens +
-  (usage.cache_read_input_tokens ?? 0) +
-  (usage.cache_creation_input_tokens ?? 0) +
-  usage.output_tokens;
+const contextTokens = (usage: SDKAssistantMessage['message']['usage'] | undefined): number =>
+  usage === undefined
+    ? 0
+    : usage.input_tokens +
+      (usage.cache_read_input_tokens ?? 0) +
+      (usage.cache_creation_input_tokens ?? 0) +
+      usage.output_tokens;
 
 /** Totals the SDK reports on a result: running totals for the query, across turns. */
 const cumulativeUsage = (msg: SDKResultMessage): AgentUsage => {
