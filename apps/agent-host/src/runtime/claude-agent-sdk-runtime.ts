@@ -170,6 +170,18 @@ export const makeStopHook =
     return { decision: 'block', reason: verdict.reason };
   };
 
+/** The PostToolBatch hook's callback. A subagent's tool calls are not the session's own. */
+export const makeToolBatchHook =
+  (afterTools: SessionSpec['afterTools']): HookCallback =>
+  async (hookInput) => {
+    if (hookInput.hook_event_name !== 'PostToolBatch' || hookInput.agent_id !== undefined) {
+      return {};
+    }
+    const text = await afterTools(hookInput.tool_calls.map((call) => call.tool_name));
+    if (text === null) return {};
+    return { hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: text } };
+  };
+
 /** The SDK definitions of the host tools. */
 export const sdkToolsFor = (tools: readonly HostTool[]) =>
   tools.map((t) =>
@@ -267,6 +279,7 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
             input: toolInput,
             title: opts.title ?? null,
             reason: opts.decisionReason ?? null,
+            askRule: opts.matchedAskRule !== undefined,
             toolUseId: opts.toolUseID,
             subagentId: opts.agentID ?? null,
             signal: opts.signal,
@@ -287,7 +300,10 @@ export class ClaudeAgentSdkRuntime implements AgentRuntime {
       allowedTools: [`${HOST_TOOL_PREFIX}*`],
       askWhenAutoModeCannotCheck: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', append },
-      ...(stop !== null && { hooks: { Stop: [{ hooks: [stop] }] } }),
+      hooks: {
+        PostToolBatch: [{ hooks: [makeToolBatchHook(spec.afterTools)] }],
+        ...(stop !== null && { Stop: [{ hooks: [stop] }] }),
+      },
       ...(localSettings !== null && {
         settingSources: ['user', 'project'],
         ...(localSettings.settings !== null && { settings: localSettings.settings }),

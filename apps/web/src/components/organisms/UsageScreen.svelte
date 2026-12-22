@@ -32,6 +32,10 @@
     /** Null until some machine has answered. */
     tiles: readonly UsageTileView[] | null;
     chart: UsageChartView | null;
+    /** Tokens per hour, stacked on its own; null without hourly data. */
+    hourChart: UsageChartView | null;
+    hourStack: UsageStack;
+    onHourStack: (stack: UsageStack) => void;
     sections: readonly UsageSectionView[];
     /** Why a machine could not answer. */
     notes: readonly { readonly key: string; readonly text: string }[];
@@ -54,6 +58,9 @@
     onStack,
     tiles,
     chart,
+    hourChart,
+    hourStack,
+    onHourStack,
     sections,
     notes,
     loading,
@@ -68,6 +75,11 @@
     { range: '30d', label: '30 days' },
     { range: 'all', label: 'All' },
     { range: 'custom', label: 'Dates' },
+  ];
+
+  const STACKS: readonly { value: UsageStack; label: string }[] = [
+    { value: 'kind', label: 'By kind' },
+    { value: 'model', label: 'By model' },
   ];
 
   const filterCount = $derived([input.project, input.account].filter((v) => v !== '').length);
@@ -232,16 +244,16 @@
               onMeasure,
             )}
           </div>
-          {@render toggle(
-            'Stack by',
-            [
-              { value: 'kind', label: 'By kind' },
-              { value: 'model', label: 'By model' },
-            ],
-            stack,
-            onStack,
-          )}
+          {@render toggle('Stack by', STACKS, stack, onStack)}
           <UsageBars {chart} />
+        </section>
+      {/if}
+
+      {#if hourChart}
+        <section class="card" aria-labelledby="usage-hour-chart">
+          <h2 class="card-title" id="usage-hour-chart">{hourChart.title}</h2>
+          {@render toggle('Stack by', STACKS, hourStack, onHourStack)}
+          <UsageBars chart={hourChart} />
         </section>
       {/if}
 
@@ -326,6 +338,17 @@
     background: var(--color-accent-soft);
     color: var(--color-ink);
     font-weight: var(--weight-medium);
+  }
+
+  /* Five ranges and the filters button have to fit a 360px screen. */
+  @media (max-width: 420px) {
+    .row {
+      margin: 0 calc(var(--space-2) * -1);
+    }
+
+    .row .toggle button {
+      padding: 0 var(--space-1);
+    }
   }
 
   .filters-toggle {

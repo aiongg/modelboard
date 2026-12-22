@@ -378,6 +378,8 @@ export const makeHistoryUseCases = (deps: HistoryDeps) => {
         totals: r.totals,
         subagents: r.subagents,
         days: r.days,
+        // Built from the database's UTC hours, so each one parses.
+        hours: r.hours.map((h) => ({ ...h, hour: toTimestamp(new Date(h.hour)) })),
         models: r.models,
         accounts: [...accountRows].map(([name, usage]) => ({ name, usage })).sort(byTokens),
         projects: [...projectRows.values()].sort(byTokens),

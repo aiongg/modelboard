@@ -1,6 +1,10 @@
 <script lang="ts">
   import type { Settings, UpdateSettingsPatch } from '@modelboard/shared';
-  import { DEFAULT_HANDOFF_INSTRUCTION, HANDOFF_INSTRUCTION_MAX } from '@modelboard/shared';
+  import {
+    DEFAULT_HANDOFF_INSTRUCTION,
+    HANDOFF_INSTRUCTION_MAX,
+    HANDOFF_REMINDER_STEP,
+  } from '@modelboard/shared';
   import { formatTokens } from '../../lib/core/usage.ts';
   import SelectField from '../molecules/SelectField.svelte';
   import type { SelectOption } from '../types.ts';
@@ -40,6 +44,16 @@
       value: String(m),
       label: `After ${String(m)} min idle`,
     })),
+  ]);
+
+  const REMIND_TOKENS = [100_000, 150_000, 200_000, 250_000, 300_000, 400_000, 500_000];
+  const REMIND_OFF = 'off';
+  const remindOptions = $derived<SelectOption[]>([
+    { value: REMIND_OFF, label: 'Off' },
+    ...(settings.remindBusyAboveTokens === null
+      ? REMIND_TOKENS
+      : withCurrent(REMIND_TOKENS, settings.remindBusyAboveTokens)
+    ).map((n) => ({ value: String(n), label: `At ${formatTokens(n)} tokens` })),
   ]);
 
   /** The instruction as typed; saved after a pause in typing and when the field is left. */
@@ -112,6 +126,22 @@
       Never runs: choose less than the {String(settings.coldAfterMinutes)} min after which the cache expires.
     </p>
   {/if}
+  <SelectField
+    id="settings-remind-busy"
+    label="Remind busy agents"
+    value={settings.remindBusyAboveTokens === null
+      ? REMIND_OFF
+      : String(settings.remindBusyAboveTokens)}
+    options={remindOptions}
+    onChange={(value: string) => {
+      onChange({ remindBusyAboveTokens: value === REMIND_OFF ? null : Number(value) });
+    }}
+  />
+  <p class="hint">
+    An agent at work with this much context is asked to wrap up and hand off, again every {formatTokens(
+      HANDOFF_REMINDER_STEP,
+    )} tokens.
+  </p>
   <div class="field">
     <label class="label" for="settings-handoff-instruction">Instruction</label>
     <textarea

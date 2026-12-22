@@ -70,6 +70,8 @@ export type RuntimeOutput =
   | { type: 'answering'; uuid: string }
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
   | { type: 'limit'; resetsAt: Timestamp | null }
+  /** The main conversation's context, as of its latest model request. */
+  | { type: 'context'; usedTokens: number }
   /** Claude Code summarised the conversation to free context. */
   | { type: 'compacted'; trigger: 'manual' | 'auto' }
   /**
@@ -84,6 +86,8 @@ export interface PermissionAsk {
   /** The prompt sentence Claude Code renders, e.g. "Claude wants to read foo.txt". */
   title: string | null;
   reason: string | null;
+  /** The user's own `ask` permission rule wants this prompt. */
+  askRule?: boolean;
   /** The tool call asking; its entry id when it runs in the main conversation. */
   toolUseId: string | null;
   /** Set when the call comes from inside a subagent. */
@@ -162,6 +166,11 @@ export interface SessionSpec {
   canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   /** Decides whether the model may end its turn (the Stop hook); null lets every turn end. */
   onStop: ((check: StopCheck) => Promise<StopVerdict>) | null;
+  /**
+   * Called between a round of the main conversation's tool calls and the next model request,
+   * with the tools' names; a text it returns reaches the model with their results.
+   */
+  afterTools: (toolNames: readonly string[]) => Promise<string | null>;
   /**
    * Null: Claude Code reads the project's local settings itself, hooks included. Set: it leaves
    * out the local setting source and the session applies these instead (no hooks).

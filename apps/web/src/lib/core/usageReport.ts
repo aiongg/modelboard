@@ -3,6 +3,7 @@ import type {
   HistoryProject,
   HistoryUsageCost,
   HistoryUsageDay,
+  HistoryUsageHour,
   HistoryUsageParams,
   HistoryUsageResponse,
   MachineId,
@@ -93,6 +94,7 @@ export interface MergedUsage {
   readonly totals: HistoryUsageCost;
   readonly subagents: HistoryUsageCost;
   readonly days: readonly HistoryUsageDay[];
+  readonly hours: readonly HistoryUsageHour[];
   readonly models: readonly { model: string; usage: HistoryUsageCost }[];
   readonly accounts: readonly { name: string; usage: HistoryUsageCost }[];
   readonly projects: readonly { project: HistoryProject | null; usage: HistoryUsageCost }[];
@@ -195,12 +197,28 @@ export const mergeUsage = (
       });
     }
   }
+  const hours = new Map<string, HistoryUsageHour>();
+  for (const usage of all) {
+    for (const h of usage.hours) {
+      const had = hours.get(h.hour);
+      if (had === undefined) {
+        hours.set(h.hour, h);
+        continue;
+      }
+      const families = { ...had.families };
+      for (const [name, tokens] of Object.entries(h.families)) {
+        families[name] = (families[name] ?? 0) + tokens;
+      }
+      hours.set(h.hour, { hour: h.hour, tokens: addKinds(had.tokens, h.tokens), families });
+    }
+  }
   const sum = (pick: (u: HistoryUsageResponse) => HistoryUsageCost) =>
     all.map(pick).reduce(addUsage, ZERO_USAGE);
   return {
     totals: sum((u) => u.totals),
     subagents: sum((u) => u.subagents),
     days: [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1)),
+    hours: [...hours.values()].sort((a, b) => Date.parse(a.hour) - Date.parse(b.hour)),
     models: sumBy(
       all.map((u) => u.models),
       (m) => m.model,
@@ -276,17 +294,34 @@ const kindParts = (d: HistoryUsageDay, measure: UsageMeasure): number[] =>
         d.usage.cacheRead,
       ];
 
-/** Model families by their total over the days, largest first; MAX_SERIES at most. */
-const familySeries = (days: readonly HistoryUsageDay[], measure: UsageMeasure): string[] => {
+/** Model families by their total over the periods, largest first; MAX_SERIES at most. */
+const familySeries = (periods: readonly Readonly<Record<string, number>>[]): string[] => {
   const total = new Map<string, number>();
-  for (const d of days) {
-    for (const [name, f] of Object.entries(d.families)) {
-      total.set(name, (total.get(name) ?? 0) + f[measure]);
-    }
+  for (const families of periods) {
+    for (const [name, v] of Object.entries(families)) total.set(name, (total.get(name) ?? 0) + v);
   }
   const names = [...total.keys()].sort((a, b) => (total.get(b) ?? 0) - (total.get(a) ?? 0));
   return names.length > MAX_SERIES ? [...names.slice(0, MAX_SERIES - 1), 'other'] : names;
 };
+
+/** One value per series; a family without its own series goes to the last, "other". */
+const familyParts = (
+  series: readonly string[],
+  families: Readonly<Record<string, number>>,
+): number[] => {
+  const parts = series.map(() => 0);
+  for (const [name, v] of Object.entries(families)) {
+    const at = series.indexOf(name);
+    const i = at < 0 ? series.length - 1 : at;
+    parts[i] = (parts[i] ?? 0) + v;
+  }
+  return parts;
+};
+
+const measured = (d: HistoryUsageDay, measure: UsageMeasure): Record<string, number> =>
+  Object.fromEntries(Object.entries(d.families).map(([name, f]) => [name, f[measure]]));
+
+const sumOf = (values: readonly number[]): number => values.reduce((a, b) => a + b, 0);
 
 /**
  * Bars from `from` to `to` (every day, also those without calls), stacked by token kind or by
@@ -299,17 +334,10 @@ export const usageChart = (
   measure: UsageMeasure,
   stack: UsageStack,
 ): UsageChart => {
-  const series = stack === 'kind' ? [...KIND_SERIES] : familySeries(days, measure);
-  const named = new Set(series);
-  const partsOf = (d: HistoryUsageDay): number[] => {
-    if (stack === 'kind') return kindParts(d, measure);
-    const parts = series.map(() => 0);
-    for (const [name, f] of Object.entries(d.families)) {
-      const i = named.has(name) ? series.indexOf(name) : series.length - 1;
-      parts[i] = (parts[i] ?? 0) + f[measure];
-    }
-    return parts;
-  };
+  const series =
+    stack === 'kind' ? [...KIND_SERIES] : familySeries(days.map((d) => measured(d, measure)));
+  const partsOf = (d: HistoryUsageDay): number[] =>
+    stack === 'kind' ? kindParts(d, measure) : familyParts(series, measured(d, measure));
   const byDay = new Map(days.map((d) => [d.day, d]));
   const span: string[] = [];
   for (let d = from; d <= to && span.length < 4000; d = shiftDay(d, 1)) span.push(d);
@@ -319,19 +347,16 @@ export const usageChart = (
   // Weeks end on `to`, so the newest bar is a whole week.
   for (let end = span.length; end > 0; end -= size) {
     const group = span.slice(Math.max(0, end - size), end);
-    const parts = series.map(() => 0);
-    for (const day of group) {
+    const of = group.flatMap((day) => {
       const d = byDay.get(day);
-      if (!d) continue;
-      partsOf(d).forEach((v, i) => {
-        parts[i] = (parts[i] ?? 0) + v;
-      });
-    }
+      return d ? [partsOf(d)] : [];
+    });
+    const parts = series.map((_, i) => sumOf(of.map((p) => p[i] ?? 0)));
     bars.unshift({
       day: group[0] ?? from,
       last: group.at(-1) ?? to,
       parts,
-      total: parts.reduce((a, b) => a + b, 0),
+      total: sumOf(parts),
     });
   }
   return { series, bars, weekly };
@@ -347,6 +372,79 @@ export const chartSpan = (
   const to = span.until ?? (last !== undefined && last > today ? last : today);
   const from = span.since ?? days[0]?.day ?? to;
   return { from, to };
+};
+
+const HOUR_MS = 3_600_000;
+/** Hours the hourly chart shows of a range longer than a day. */
+export const HOURS_SHOWN = 48;
+
+/** When the local day `day` begins. */
+const dayStart = (day: string): number => {
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).getTime();
+};
+
+/** The start of the UTC hour `at` is in: what the report's hours are keyed by. */
+const hourStart = (at: number): number => Math.floor(at / HOUR_MS) * HOUR_MS;
+
+/**
+ * The hours the hourly chart shows, as their starts: every hour of a one-day range; else the 48
+ * that end with the current hour, or with the last one of a range that ended before today, and
+ * none before the range's first day.
+ */
+export const usageHoursShown = (
+  { since, until }: { since: string | null; until: string | null },
+  now: Date,
+): number[] => {
+  const oneDay = since !== null && since === until;
+  const endsOnDay = until !== null && (oneDay || until < localDay(now)) ? until : null;
+  const end = hourStart(endsOnDay === null ? now.getTime() : dayStart(shiftDay(endsOnDay, 1)) - 1);
+  const first = since === null ? -Infinity : hourStart(dayStart(since));
+  const from = oneDay ? first : Math.max(first, end - (HOURS_SHOWN - 1) * HOUR_MS);
+  const out: number[] = [];
+  for (let at = from; at <= end; at += HOUR_MS) out.push(at);
+  return out;
+};
+
+export interface UsageHourChart {
+  readonly series: readonly string[];
+  readonly bars: readonly {
+    readonly start: number;
+    readonly parts: readonly number[];
+    readonly total: number;
+  }[];
+}
+
+/**
+ * Token bars for the hours `shown`, also those without calls. Model families take their order,
+ * and so their colours, from the daily chart over `days` by `measure`.
+ */
+export const usageHourChart = (
+  hours: readonly HistoryUsageHour[],
+  shown: readonly number[],
+  stack: UsageStack,
+  days: readonly HistoryUsageDay[],
+  measure: UsageMeasure,
+): UsageHourChart => {
+  const byStart = new Map(hours.map((h) => [Date.parse(h.hour), h]));
+  // A family only the hours have counts for nothing in the order, and so comes last.
+  const unranked = shown.map((at) =>
+    Object.fromEntries(Object.keys(byStart.get(at)?.families ?? {}).map((name) => [name, 0])),
+  );
+  const series =
+    stack === 'kind'
+      ? [...KIND_SERIES]
+      : familySeries([...days.map((d) => measured(d, measure)), ...unranked]);
+  const bars = shown.map((start) => {
+    const h = byStart.get(start);
+    const parts = !h
+      ? series.map(() => 0)
+      : stack === 'kind'
+        ? [h.tokens.output, h.tokens.input, h.tokens.cacheWrite, h.tokens.cacheRead]
+        : familyParts(series, h.families);
+    return { start, parts, total: sumOf(parts) };
+  });
+  return { series, bars };
 };
 
 /** $0.42, $4.20, $42, $4,200; a dash for none. */

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentEntry } from './agent-entry.ts';
+import { AccountRef } from './agent.ts';
 import { AgentId, AskId, MessageId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
@@ -22,6 +23,13 @@ export const RUNNER_SIGNALS_PROTOCOL = 6;
 
 /** The reserved tool name of the worker's request for its task's open sub-task key. */
 export const OPEN_SUBTASK_TOOL = '__open_subtask';
+
+/**
+ * The reserved tool name with which a worker on a machine asks for the `remindBusyAboveTokens`
+ * setting, which the hub holds: the number as text, or empty for no reminders. After an error
+ * (a host that does not know the name) the worker sends no reminder.
+ */
+export const REMIND_BUSY_ABOVE_TOOL = '__remind_busy_above';
 
 /**
  * The reserved tool names of MCP proxying. A worker asks the host which upstream tools its agent
@@ -215,9 +223,15 @@ export const WorkerStreamMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task'), signal: WorkerTaskSignal }),
   /**
    * A turn ended at the account's usage limit; `resetsAt` when known. The host may move the chat
-   * to another account and continue it. Hosts before it skip the line.
+   * to another account and continue it. Hosts before it skip the line. `account`: the account the
+   * turn ran on (null: the active one), which is not the chat's when that changed during the
+   * turn; earlier workers leave it out.
    */
-  z.object({ type: z.literal('turn_limit'), resetsAt: Timestamp.nullable() }),
+  z.object({
+    type: z.literal('turn_limit'),
+    resetsAt: Timestamp.nullable(),
+    account: AccountRef.nullable().optional(),
+  }),
 ]);
 export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
 

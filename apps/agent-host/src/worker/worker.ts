@@ -15,6 +15,7 @@ import {
   InternalPermissionInput,
   OPEN_SUBTASK_TOOL,
   PermissionRequestId,
+  REMIND_BUSY_ABOVE_TOOL,
   WORKER_PROTOCOL_VERSION,
   WorkerHandoffInput,
   workerPaths,
@@ -53,6 +54,8 @@ import { HostChannel } from './host-channel.ts';
 const QUIET_CHECK_MS = 1_000;
 /** The hub's host answers a task question at once; a turn end does not wait longer. */
 const OPEN_SUBTASK_TIMEOUT_MS = 10_000;
+/** Asked between tool calls of a running turn, which waits for the answer. */
+const REMIND_BUSY_ABOVE_TIMEOUT_MS = 2_000;
 /** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
 const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
@@ -166,8 +169,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },
-    turnLimit: (_, resetsAt) => {
-      channel.sendTurnLimit(resetsAt);
+    turnLimit: (_, resetsAt, account) => {
+      channel.sendTurnLimit(resetsAt, account);
     },
     // A machine's database has no tasks: the hub's host answers.
     openSubtask: () =>
@@ -176,6 +179,15 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
             .callTool(OPEN_SUBTASK_TOOL, {}, 0, OPEN_SUBTASK_TIMEOUT_MS)
             .then((outcome) =>
               outcome.isError === true || outcome.text === '' ? null : outcome.text,
+            )
+        : undefined,
+    // The owner's settings are the hub's.
+    remindBusyAbove: () =>
+      channel.outboxMode
+        ? channel
+            .callTool(REMIND_BUSY_ABOVE_TOOL, {}, 0, REMIND_BUSY_ABOVE_TIMEOUT_MS)
+            .then((outcome) =>
+              outcome.isError === true || outcome.text === '' ? null : Number(outcome.text),
             )
         : undefined,
     forkTranscript,

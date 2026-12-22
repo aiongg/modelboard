@@ -42,6 +42,7 @@ const answer = (
     totals,
     subagents: ZERO_USAGE,
     days,
+    hours: [],
     models: [{ model: 'claude-opus-5-5', usage: totals }],
     accounts: [{ name: 'main', usage: totals }],
     projects: [{ project: { key: '~/repo', name: 'repo', folder: 'repo' }, usage: totals }],

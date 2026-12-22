@@ -812,8 +812,8 @@ describe('automatic account', () => {
     const limits: Promise<void>[] = [];
     const host = await t.startHost(undefined, undefined, {
       beforeTurn: (id) => auto.beforeTurn(id),
-      onTurnLimit: (id, resetsAt) => {
-        const done = auto.onTurnLimit(id, resetsAt);
+      onTurnLimit: (id, resetsAt, ranOn) => {
+        const done = auto.onTurnLimit(id, resetsAt, ranOn);
         limits.push(done);
         return done;
       },
@@ -1041,6 +1041,44 @@ describe('automatic account', () => {
     await failAtLimit(a, 3);
     expect((await a.agentNow()).account).toBe('d');
     expect(a.t.runtime.sessions.flatMap((x) => x.sent)).toHaveLength(3);
+    await a.done();
+  });
+
+  it('counts a limit against the account the turn ran on, not one the chat changed to meanwhile', async () => {
+    const a = await autoSetup({ a: 50, c: 10, d: 10 });
+    await a.send('hi');
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[0]?.sent).toHaveLength(1);
+    });
+    const before = await a.agentNow();
+    const after = { ...before, account: 'd' };
+    await a.t.repos.agents.updateConfig(before.id, after, before.updatedAt);
+    await a.host.supervisor.reloadConfig(before.id, { before, after });
+    await failAtLimit(a, 1);
+    // It goes on where the owner put it, and stays there at the next turn.
+    await vi.waitFor(() => {
+      expect(a.t.runtime.sessions[1]?.sent[0]).toMatch(
+        continued('a@example.test', 'd@example.test'),
+      );
+    });
+    a.t.runtime.sessions[1]?.endTurn();
+    await vi.waitFor(async () => {
+      expect((await a.agentNow()).status).toBe('idle');
+    });
+    await a.auto.beforeTurn(before.id);
+    expect((await a.agentNow()).account).toBe('d');
+    expect((await a.t.useCases.settings.getSettings()).defaultAccount).toBe('c');
+    await a.done();
+  });
+
+  it('tells by the readings whose limit it was when the worker does not say', async () => {
+    const a = await autoSetup({ a: 97, c: 10 });
+    const before = await a.agentNow();
+    await a.t.repos.agents.updateConfig(before.id, { ...before, account: 'c' }, before.updatedAt);
+    // a's week ends in 24 hours, c's in 48.
+    await a.auto.onTurnLimit(before.id, inHours(24));
+    await a.auto.beforeTurn(before.id);
+    expect((await a.agentNow()).account).toBe('c');
     await a.done();
   });
 
