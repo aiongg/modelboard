@@ -1,4 +1,4 @@
-import type { AgentId, Ask, Task, TaskId } from '@modelboard/shared';
+import type { AgentId, Ask, FeedAgent, Task, TaskId } from '@modelboard/shared';
 import { describe, expect, it } from 'vitest';
 import { tasksWaitingBelow, waitingBelow } from './waitingPrompts.ts';
 
@@ -24,7 +24,7 @@ const tasks = [
   task('other', null),
 ];
 const open = new Map(tasks.filter((t) => t.lifecycle === 'open').map((t) => [t.id, t]));
-const agents = new Map(
+const agents = new Map<AgentId, Pick<FeedAgent, 'taskId' | 'status'>>(
   tasks.map((t) => [
     `s-${t.id}` as AgentId,
     {
