@@ -197,6 +197,15 @@ export interface IndexUsageReport {
     costByKind: { input: number; output: number; cacheRead: number; cacheWrite: number };
     families: Record<string, { tokens: number; cost: number }>;
   }[];
+  /**
+   * Hours with calls from 3 days before the range's last day (open: the newest call's) to 1
+   * after it, oldest first. `hour` is a UTC instant.
+   */
+  hours: {
+    hour: string;
+    tokens: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    families: Record<string, number>;
+  }[];
   /** Most tokens first, in every list. */
   models: IndexModelUsage[];
   /** '' for calls with no recorded account. */

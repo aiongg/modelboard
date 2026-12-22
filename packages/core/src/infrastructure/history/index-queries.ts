@@ -23,7 +23,13 @@ import type {
 } from '../../domain/transcript-index.ts';
 import { SCHEMA_VERSION } from './index-schema.ts';
 import { WORD, collapseSpace, cpLen, cpSlice, pySplit, pyStrip } from './text-compat.ts';
-import { usageReport, type SessionFacts, type UsageReportRow } from './usage-report.ts';
+import {
+  usageHours,
+  usageReport,
+  type SessionFacts,
+  type UsageHourRow,
+  type UsageReportRow,
+} from './usage-report.ts';
 
 export type IndexErrorKind = 'unavailable' | 'invalid' | 'not_found';
 
@@ -36,6 +42,11 @@ export class IndexQueryError extends Error {
     this.name = 'IndexQueryError';
   }
 }
+
+/** The working directory and account of each session's main conversation, as `m` beside `f`. */
+const MAIN_CONVERSATIONS =
+  ' LEFT JOIN (SELECT session_id, max(cwd) AS cwd, max(account_uuid) AS acct FROM files' +
+  ' WHERE agent_id IS NULL GROUP BY session_id) m ON m.session_id = f.session_id';
 
 /** Usage reports kept at once: a few ranges per project and account filter. */
 const USAGE_MEMO_MAX = 16;
@@ -968,8 +979,8 @@ export class IndexQueries {
 
   /**
    * Usage of the calls the filters match, memoized per filters until the index changes. The day
-   * range reads usage_daily through its primary key (day first); never `calls`, which holds a
-   * row per API request.
+   * range reads usage_daily through its primary key (day first). Only the hours read `calls`,
+   * which holds a row per API request: a few days of it through calls_ts, never the whole table.
    */
   usage(filters: IndexUsageFilters): IndexUsageReport {
     const v = this.#open().pragma('data_version', { simple: true });
@@ -982,7 +993,8 @@ export class IndexQueries {
     return value;
   }
 
-  #usageReport({ cwds, accountUuids, since, until }: IndexUsageFilters): IndexUsageReport {
+  #usageReport(filters: IndexUsageFilters): IndexUsageReport {
+    const { cwds, accountUuids, since, until } = filters;
     const db = this.#open();
     const acct = "COALESCE(NULLIF(u.account_uuid, ''), m.acct, '')";
     const where: string[] = [];
@@ -1011,13 +1023,51 @@ export class IndexQueries {
           ' sum(u.output) AS output, sum(u.cache_read) AS cache_read,' +
           ' sum(u.cache_write_5m) AS cache_write_5m, sum(u.cache_write_1h) AS cache_write_1h' +
           ' FROM usage_daily u JOIN files f ON f.id = u.file_id' +
-          ' LEFT JOIN (SELECT session_id, max(cwd) AS cwd, max(account_uuid) AS acct FROM files' +
-          ' WHERE agent_id IS NULL GROUP BY session_id) m ON m.session_id = f.session_id' +
+          MAIN_CONVERSATIONS +
           (where.length > 0 ? ` WHERE ${where.join(' AND ')}` : '') +
           ' GROUP BY 1, 2, 3, 4, 5, 6, 7',
       )
       .all(...params);
-    return usageReport(rows, (ids) => this.#sessionFacts(ids));
+    return {
+      ...usageReport(rows, (ids) => this.#sessionFacts(ids)),
+      hours: usageHours(this.#usageHourRows(filters)),
+    };
+  }
+
+  /** The calls around the range's last day, summed per UTC hour and model. */
+  #usageHourRows({ cwds, accountUuids, until }: IndexUsageFilters): UsageHourRow[] {
+    const db = this.#open();
+    const last =
+      until ?? db.prepare<[], { ts: string | null }>('SELECT max(ts) AS ts FROM calls').get()?.ts;
+    if (!last) return [];
+    // A date sorts before every timestamp of its day, so these bound whole UTC days.
+    const day = (delta: number) =>
+      new Date(Date.parse(last.slice(0, 10)) + delta * 86_400_000).toISOString().slice(0, 10);
+    const where = ['c.ts >= ?', 'c.ts < ?'];
+    const params: unknown[] = [day(-3), day(2)];
+    if (cwds) {
+      where.push('m.cwd IN (SELECT value FROM json_each(?))');
+      params.push(JSON.stringify(cwds));
+    }
+    if (accountUuids) {
+      where.push(
+        "COALESCE(NULLIF(c.account_uuid, ''), m.acct, '') IN (SELECT value FROM json_each(?))",
+      );
+      params.push(JSON.stringify(accountUuids));
+    }
+    // CROSS JOIN keeps calls outermost, so only the days asked for are read.
+    return db
+      .prepare<unknown[], UsageHourRow>(
+        'SELECT substr(c.ts, 1, 13) AS hour, c.model AS model, sum(c.input) AS input,' +
+          ' sum(c.output) AS output, sum(c.cache_read) AS cache_read,' +
+          ' sum(c.cache_write_5m + c.cache_write_1h) AS cache_write' +
+          ' FROM calls c INDEXED BY calls_ts' +
+          (cwds || accountUuids
+            ? ' CROSS JOIN files f ON f.id = c.file_id' + MAIN_CONVERSATIONS
+            : '') +
+          ` WHERE ${where.join(' AND ')} GROUP BY 1, 2 ORDER BY 1`,
+      )
+      .all(...params);
   }
 
   /** Title, turns and span of each session's main conversation (its newest main file). */

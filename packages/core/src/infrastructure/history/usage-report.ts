@@ -47,6 +47,39 @@ export const familyOf = (model: string | null): string => {
   return m?.[1] ?? (model || 'unknown');
 };
 
+/** calls summed per UTC hour (YYYY-MM-DDTHH) and model, oldest first. */
+export interface UsageHourRow {
+  hour: string;
+  model: string | null;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
+export const usageHours = (rows: readonly UsageHourRow[]): IndexUsageReport['hours'] => {
+  const hours = new Map<string, IndexUsageReport['hours'][number]>();
+  for (const r of rows) {
+    let h = hours.get(r.hour);
+    if (!h) {
+      h = {
+        hour: `${r.hour}:00:00.000Z`,
+        tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        families: {},
+      };
+      hours.set(r.hour, h);
+    }
+    h.tokens.input += r.input;
+    h.tokens.output += r.output;
+    h.tokens.cacheRead += r.cache_read;
+    h.tokens.cacheWrite += r.cache_write;
+    const family = familyOf(r.model);
+    h.families[family] =
+      (h.families[family] ?? 0) + r.input + r.output + r.cache_read + r.cache_write;
+  }
+  return [...hours.values()];
+};
+
 interface Sums {
   calls: number;
   input: number;
@@ -131,7 +164,7 @@ const models = (map: Map<string, Sums>): IndexModelUsage[] =>
 export const usageReport = (
   rows: readonly UsageReportRow[],
   facts: (sessionIds: readonly string[]) => Map<string, SessionFacts>,
-): IndexUsageReport => {
+): Omit<IndexUsageReport, 'hours'> => {
   const total = blank();
   const sub = blank();
   const days = new Map<

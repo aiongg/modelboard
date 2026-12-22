@@ -10,42 +10,63 @@
 
   type Field = 'newChatFullPercent' | 'chatFullPercent' | 'handoffAboveTokens';
 
-  /** The stored value as the field shows it: the token size in thousands. */
-  const shown = (field: Field): string =>
-    String(field === 'handoffAboveTokens' ? settings[field] / 1000 : settings[field]);
+  /** Each field's range, and how many stored units one of its own is: tokens show in thousands. */
+  const fields: readonly {
+    field: Field;
+    label: string;
+    min: number;
+    max: number;
+    unit: number;
+  }[] = [
+    {
+      field: 'newChatFullPercent',
+      label: 'New chats skip an account at (%)',
+      min: 1,
+      max: 100,
+      unit: 1,
+    },
+    {
+      field: 'chatFullPercent',
+      label: 'Chats move off an account at (%)',
+      min: 1,
+      max: 100,
+      unit: 1,
+    },
+    {
+      field: 'handoffAboveTokens',
+      label: 'Start fresh above (k tokens)',
+      min: 0,
+      max: 100_000,
+      unit: 1000,
+    },
+  ];
 
-  let drafts = $state<Record<Field, string>>({
-    newChatFullPercent: '',
-    chatFullPercent: '',
-    handoffAboveTokens: '',
+  /** What the fields hold: a number input binds null when it is empty or not a number. */
+  let drafts = $state<Record<Field, number | null>>({
+    newChatFullPercent: null,
+    chatFullPercent: null,
+    handoffAboveTokens: null,
   });
   let editing: Field | null = null;
   $effect.pre(() => {
-    for (const field of Object.keys(drafts) as Field[]) {
-      if (editing !== field) drafts[field] = shown(field);
+    for (const { field, unit } of fields) {
+      const stored = settings[field] / unit;
+      if (editing !== field) drafts[field] = stored;
     }
   });
 
   /** Saves a whole number in range; anything else goes back to the stored value. */
-  function commit(field: Field) {
+  function commit({ field, min, max, unit }: (typeof fields)[number], input: HTMLInputElement) {
     editing = null;
-    const text = drafts[field].trim();
-    const value = /^\d+$/.test(text) ? Number(text) : null;
-    const max = field === 'handoffAboveTokens' ? Infinity : 100;
-    const min = field === 'handoffAboveTokens' ? 0 : 1;
-    if (value === null || value < min || value > max) {
-      drafts[field] = shown(field);
+    const value = drafts[field];
+    if (value === null || !Number.isInteger(value) || value < min || value > max) {
+      drafts[field] = settings[field] / unit;
+      // The draft of text that is no number is null already, so write the field itself.
+      input.value = String(settings[field] / unit);
       return;
     }
-    const stored = field === 'handoffAboveTokens' ? value * 1000 : value;
-    if (stored !== settings[field]) onChange({ [field]: stored });
+    if (value * unit !== settings[field]) onChange({ [field]: value * unit });
   }
-
-  const fields: readonly { field: Field; label: string; max: number }[] = [
-    { field: 'newChatFullPercent', label: 'New chats skip an account at (%)', max: 100 },
-    { field: 'chatFullPercent', label: 'Chats move off an account at (%)', max: 100 },
-    { field: 'handoffAboveTokens', label: 'Start fresh above (k tokens)', max: 100_000 },
-  ];
 </script>
 
 <div class="settings">
@@ -64,7 +85,8 @@
     Uses the account whose weekly limit resets soonest until it is nearly full, then the next one,
     and moves chats over.
   </p>
-  {#each fields as { field, label, max } (field)}
+  {#each fields as spec (spec.field)}
+    {@const { field, label, min, max } = spec}
     <div class="field">
       <label class="label" for={`auto-account-${field}`}>{label}</label>
       <input
@@ -72,7 +94,7 @@
         class="number"
         type="number"
         inputmode="numeric"
-        min={field === 'handoffAboveTokens' ? 0 : 1}
+        {min}
         {max}
         step="1"
         disabled={!settings.autoAccount}
@@ -80,8 +102,8 @@
         onfocus={() => {
           editing = field;
         }}
-        onblur={() => {
-          commit(field);
+        onblur={(event) => {
+          commit(spec, event.currentTarget);
         }}
         onkeydown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();

@@ -423,7 +423,7 @@ export interface UsageTileView {
 /** One bar of the usage chart. */
 export interface UsageBarView {
   readonly key: string;
-  /** The day or week, as the axis and the readout name it. */
+  /** The day, week or hour, as the axis names it. */
   readonly label: string;
   /** One value per series, bottom first. */
   readonly parts: readonly number[];

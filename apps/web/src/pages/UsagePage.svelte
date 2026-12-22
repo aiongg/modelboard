@@ -25,6 +25,8 @@
     formatDollars,
     shortModel,
     usageChart,
+    usageHourChart,
+    usageHoursShown,
     usageSpan,
     type UsageInput,
     type UsageMeasure,
@@ -60,6 +62,7 @@
 
   let measure = $state<UsageMeasure>('cost');
   let stack = $state<UsageStack>('kind');
+  let hourStack = $state<UsageStack>('kind');
 
   // Nothing to show until some machine answers; the last answers stay while new ones load.
   const report = $derived(usage.answered > 0 || usage.loading ? usage.shown : null);
@@ -127,21 +130,32 @@
   const dayLabel = (day: string): string =>
     new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 
+  /** A bar in words: its total, then its parts when there are several. */
+  const readout = (
+    label: string,
+    series: readonly string[],
+    parts: readonly number[],
+    total: number,
+    say: (n: number) => string,
+  ): string => {
+    const named = parts
+      .map((v, i) => (v > 0 ? `${series[i] ?? ''} ${say(v)}` : null))
+      .filter((p) => p !== null);
+    return `${label}: ${say(total)}${named.length > 1 ? ` · ${named.join(' · ')}` : ''}`;
+  };
+
   const chart = $derived.by((): UsageChartView | null => {
     if (report === null) return null;
     const span = chartSpan(usageSpan(usage.input, usage.today), report.days, usage.today);
     const c = usageChart(report.days, span.from, span.to, measure, stack);
     const bars = c.bars.map((b): UsageBarView => {
       const label = b.day === b.last ? dayLabel(b.day) : `${dayLabel(b.day)} – ${dayLabel(b.last)}`;
-      const parts = b.parts
-        .map((v, i) => (v > 0 ? `${c.series[i] ?? ''} ${format(v)}` : null))
-        .filter((p) => p !== null);
       return {
         key: b.day,
         label,
         parts: b.parts,
         total: b.total,
-        readout: `${label}: ${format(b.total)}${parts.length > 1 ? ` · ${parts.join(' · ')}` : ''}`,
+        readout: readout(label, c.series, b.parts, b.total, format),
       };
     });
     const unit = c.weekly ? 'week' : 'day';
@@ -152,6 +166,43 @@
       max: format(Math.max(0, ...c.bars.map((b) => b.total))),
       title,
       label: `${title} by ${stack === 'kind' ? 'token kind' : 'model'}, ${String(bars.length)} ${unit}s`,
+    };
+  });
+
+  const hourLabel = (at: number): string =>
+    new Date(at).toLocaleString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  const clock = (at: number): string =>
+    new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+  const hourChart = $derived.by((): UsageChartView | null => {
+    // No machine sent hours: there is nothing to draw.
+    if (report === null || report.hours.length === 0) return null;
+    const shown = usageHoursShown(usageSpan(usage.input, usage.today), new Date());
+    if (shown.length === 0) return null;
+    const c = usageHourChart(report.hours, shown, hourStack, report.days, measure);
+    const bars = c.bars.map((b): UsageBarView => {
+      const label = hourLabel(b.start);
+      const span = `${label}–${clock(b.start + 3_600_000)}`;
+      return {
+        key: String(b.start),
+        label,
+        parts: b.parts,
+        total: b.total,
+        readout: readout(span, c.series, b.parts, b.total, formatTokens),
+      };
+    });
+    const title = 'Tokens per hour';
+    return {
+      series: c.series,
+      bars,
+      max: formatTokens(Math.max(0, ...c.bars.map((b) => b.total))),
+      title,
+      label: `${title} by ${hourStack === 'kind' ? 'token kind' : 'model'}, ${String(bars.length)} hours from ${bars[0]?.label ?? ''}`,
     };
   });
 
@@ -313,6 +364,11 @@
     }}
     {tiles}
     {chart}
+    {hourChart}
+    {hourStack}
+    onHourStack={(s: UsageStack) => {
+      hourStack = s;
+    }}
     {sections}
     {notes}
     loading={usage.loading}
