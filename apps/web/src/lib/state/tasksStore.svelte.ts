@@ -15,6 +15,7 @@ import {
   type AccountSwitchResponse,
   type Agent,
   type AgentId,
+  type Ask,
   type BoardId,
   type BoardItem,
   type CloseOutcome,
@@ -42,6 +43,7 @@ import { nowTimestamp } from '../core/clock.ts';
 import type { Loadable } from '../core/loadable.ts';
 import { NOT_LOADED } from '../core/loadable.ts';
 import {
+  byId,
   chatStatus,
   EMPTY_FEED,
   groupBy,
@@ -62,6 +64,7 @@ import {
   withAccountSwitches,
   type TaskWrite,
 } from '../core/taskWrites.ts';
+import { tasksWaitingBelow, waitingBelow, type WaitingPrompt } from '../core/waitingPrompts.ts';
 import { errorMessage } from '../ports/errors.ts';
 import type { KeyedStorage } from '../ports/keyedStorage.ts';
 import type { TaskGateway } from '../ports/taskGateway.ts';
@@ -148,6 +151,10 @@ export class TasksStore {
     byRecentActivity([...this.#agents.values()].filter((a) => a.taskId === null)),
   );
 
+  readonly #openById = $derived(byId<TaskId, Task>(this.open));
+
+  readonly #waitingAbove = $derived(tasksWaitingBelow(this.#openById, this.#agents.values()));
+
   readonly #sources: StatusSources = {
     sessionsOf: (id) => this.#sessions.get(id) ?? [],
     dependsOn: (id) => this.#merged.dependsOn.get(id) ?? [],
@@ -207,6 +214,16 @@ export class TasksStore {
 
   status(task: Task): TaskStatus {
     return taskStatus(task, this.#sources);
+  }
+
+  /** A session of one of its open sub-tasks, at any depth, waits on the owner. */
+  waitsBelow(id: TaskId): boolean {
+    return this.#waitingAbove.has(id);
+  }
+
+  /** What the task's open sub-tasks, at any depth, wait on the owner for, oldest first. */
+  waitingBelow(id: TaskId, asks: Iterable<Ask>): WaitingPrompt[] {
+    return waitingBelow(id, this.#openById, asks, (agent) => this.#agents.get(agent));
   }
 
   chatStatus(agent: FeedAgent): TaskStatus {
