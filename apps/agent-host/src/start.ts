@@ -388,7 +388,7 @@ export const startAgentHost = async (
     logger,
     beforeStart,
     beforeTurn: (agentId) => autoAccount.beforeTurn(agentId),
-    onTurnLimit: (agentId, resetsAt) => autoAccount.onTurnLimit(agentId, resetsAt),
+    onTurnLimit: (agentId, resetsAt, ranOn) => autoAccount.onTurnLimit(agentId, resetsAt, ranOn),
   });
   // Runner mode is left out: its agent writes are copied to the hub (`enableOutboxCapture`).
   if (STORE_ACCOUNT_EMAILS && !runner) {

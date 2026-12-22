@@ -42,6 +42,10 @@ const CHECK_MS = 60_000;
 const LIMIT_HOLD_MS = 15 * 60_000;
 /** Readings older than this are refreshed before a limit stall is acted on. */
 const FRESH_READING_MS = 2 * 60_000;
+/** A reading's window and a limit that reset this close together are the same window. */
+const SAME_RESET_MS = 10 * 60_000;
+/** A window used this much can be the one a limit is about; readings lag a little. */
+const NEAR_LIMIT_PERCENT = 90;
 /** A chat in one of these has a turn under way or waiting: it finishes where it is. */
 const BUSY: readonly AgentStatus[] = ['running', 'queued', 'awaiting_permission'];
 /** Tasks stalled at the usage limit longer ago than this are left alone: a week has reset. */
@@ -168,10 +172,16 @@ export class AutoAccount {
   }
 
   /**
-   * A turn of the chat stopped at its account's usage limit: the account counts as limited, and
-   * when another one is usable the chat moves there and is told to continue.
+   * A turn of the chat stopped at the usage limit of `ranOn`, the account it ran on: that account
+   * counts as limited. When the chat's own account is full too, the chat moves to a usable one;
+   * it is told to continue on whichever it is then on. `ranOn` undefined (an earlier worker):
+   * the readings tell which account it was (`limitOwner`).
    */
-  async onTurnLimit(agentId: AgentId, resetsAt: Timestamp | null): Promise<void> {
+  async onTurnLimit(
+    agentId: AgentId,
+    resetsAt: Timestamp | null,
+    ranOn?: AccountRef | null,
+  ): Promise<void> {
     const stays = (reason: string, more: object = {}): void => {
       this.#d.logger.info({ agentId, reason, ...more }, 'a chat at the usage limit stays');
     };
@@ -195,10 +205,10 @@ export class AutoAccount {
       stays('its account is not known', { account: agent.account });
       return;
     }
-    this.#limited.set(limitKey(machineId, account), {
-      at: before.now,
-      resetsAt: resetsAt === null ? null : Date.parse(resetsAt),
-    });
+    const resets = resetsAt === null ? null : Date.parse(resetsAt);
+    const full =
+      (ranOn === undefined ? null : nameOf(before, ranOn)) ?? limitOwner(before, account, resets);
+    this.#limited.set(limitKey(machineId, full), { at: before.now, resetsAt: resets });
     if (
       before.candidates.some(
         (c) => c.reading === null || before.now - Date.parse(c.reading.readAt) > FRESH_READING_MS,
@@ -214,6 +224,12 @@ export class AutoAccount {
       return;
     }
     const move = this.#moveOf(latest.agent, snapshot);
+    const own = nameOf(snapshot, latest.agent.account);
+    if (!move && own !== null && own !== full && !this.#fullForChats(own, snapshot)) {
+      // Its account was changed during the turn: it goes on there.
+      await this.#continueOn(agentId, { from: full, to: own }, snapshot, true);
+      return;
+    }
     if (!move) {
       stays(
         snapshot.current === null || snapshot.current === account
@@ -226,12 +242,20 @@ export class AutoAccount {
     await this.#continueOn(agentId, move, snapshot);
   }
 
-  /** Moves a chat whose turn stopped at the limit and tells it to continue; once at a time. */
-  async #continueOn(agentId: AgentId, move: Move, snapshot: Snapshot): Promise<void> {
+  /**
+   * Moves a chat whose turn stopped at the limit, unless it is `there` already, and tells it to
+   * continue; once at a time.
+   */
+  async #continueOn(
+    agentId: AgentId,
+    move: Move,
+    snapshot: Snapshot,
+    there = false,
+  ): Promise<void> {
     if (this.#retrying.has(agentId)) return;
     this.#retrying.add(agentId);
     try {
-      if (!(await this.#apply(agentId, move, snapshot))) return;
+      if (!there && !(await this.#apply(agentId, move, snapshot))) return;
       await this.#d.supervisor.sendMessage(agentId, {
         messageId: newMessageId(),
         text: continueAfterLimit(label(snapshot, move.from), label(snapshot, move.to)),
@@ -272,7 +296,8 @@ export class AutoAccount {
       const account = nameOf(snapshot, session.account);
       const resetsAt = task.stall?.resetsAt ? Date.parse(task.stall.resetsAt) : null;
       if (account !== null && resetsAt !== null && resetsAt > now) {
-        const key = limitKey(machineId, account);
+        // The chat's account may have been changed since the turn that stalled.
+        const key = limitKey(machineId, limitOwner(snapshot, account, resetsAt));
         if (!this.#limited.has(key)) {
           this.#limited.set(key, { at: now, resetsAt });
           snapshot = await this.#snapshot(settings, machineId);
@@ -528,6 +553,29 @@ export class AutoAccount {
 /** What `#limited` keys an account of a computer by. */
 const limitKey = (machineId: MachineId | null, account: AccountName): string =>
   `${machineId ?? ''}/${account}`;
+
+/** Whether the account's reading shows a nearly used window that resets at `resetsAt`. */
+const explainsLimit = ({ reading }: AccountCandidate, resetsAt: number): boolean =>
+  [reading?.fiveHour, reading?.weekly].some(
+    (w) =>
+      w != null &&
+      w.usedPercent >= NEAR_LIMIT_PERCENT &&
+      Math.abs(Date.parse(w.resetsAt) - resetsAt) < SAME_RESET_MS,
+  );
+
+/**
+ * The account a limit belongs to when only the chat's present `account` is known: another one
+ * when its reading alone explains the limit, else `account`.
+ */
+const limitOwner = (
+  { candidates }: Snapshot,
+  account: AccountName,
+  resetsAt: number | null,
+): AccountName => {
+  if (resetsAt === null) return account;
+  const owners = candidates.filter((c) => explainsLimit(c, resetsAt)).map((c) => c.account);
+  return owners.length === 1 && owners[0] !== undefined ? owners[0] : account;
+};
 
 /** The computer's stored automatic account: `defaultAccount`, or the machine's. */
 const defaultOf = (settings: Settings, machineId: MachineId | null): AccountRef | null =>

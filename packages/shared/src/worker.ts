@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AgentEntry } from './agent-entry.ts';
+import { AccountRef } from './agent.ts';
 import { AgentId, AskId, MessageId } from './ids.ts';
 import { Timestamp } from './timestamps.ts';
 import type { PermissionRequestId } from './ids.ts';
@@ -222,9 +223,15 @@ export const WorkerStreamMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('task'), signal: WorkerTaskSignal }),
   /**
    * A turn ended at the account's usage limit; `resetsAt` when known. The host may move the chat
-   * to another account and continue it. Hosts before it skip the line.
+   * to another account and continue it. Hosts before it skip the line. `account`: the account the
+   * turn ran on (null: the active one), which is not the chat's when that changed during the
+   * turn; earlier workers leave it out.
    */
-  z.object({ type: z.literal('turn_limit'), resetsAt: Timestamp.nullable() }),
+  z.object({
+    type: z.literal('turn_limit'),
+    resetsAt: Timestamp.nullable(),
+    account: AccountRef.nullable().optional(),
+  }),
 ]);
 export type WorkerStreamMessage = z.infer<typeof WorkerStreamMessage>;
 

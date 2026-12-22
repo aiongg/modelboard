@@ -150,7 +150,7 @@ export interface SessionManagerDeps {
   /** What a chat's new conversation is told about its earlier one (`buildRestoreContext`). */
   restoreContext: (agent: Agent) => Promise<string>;
   /** Tells the agent host that a turn failed at the account's usage limit. */
-  turnLimit?: (agentId: AgentId, resetsAt: Timestamp | null) => void;
+  turnLimit?: (agentId: AgentId, resetsAt: Timestamp | null, account: AccountRef | null) => void;
 }
 
 interface RunConfig {
@@ -258,6 +258,8 @@ class AgentState {
   live: Live | null = null;
   /** Config the agent last ran with, to tell what a reload changed. */
   known: RunConfig | null = null;
+  /** The account the latest session runs on; a changed `known` applies to the next one. */
+  sessionAccount: AccountRef | null = null;
   cancelWait: (() => void) | null = null;
   finishTurn: ((outcome: TurnOutcome) => void) | null = null;
   interrupted = false;
@@ -305,7 +307,7 @@ class AgentState {
    * A turn the session started by itself failed at the usage limit: the host hears it
    * (`turnLimit`) once the agent is idle, as it moves only chats between turns.
    */
-  unpromptedLimit: { resetsAt: Timestamp | null } | null = null;
+  unpromptedLimit: { resetsAt: Timestamp | null; account: AccountRef | null } | null = null;
   /**
    * After a turn failed at the usage limit, queued messages wait for the host to move the chat
    * (a config reload) or for `LIMIT_HOLD_MS`, rather than fail on the same account.
@@ -1217,7 +1219,7 @@ export class SessionManager {
     const atLimit = state.limitHit !== null || (error != null && USAGE_LIMIT_TEXT.test(error));
     if (failed && atLimit && handoff === undefined && this.#d.turnLimit) {
       this.#holdAfterLimit(state);
-      this.#d.turnLimit(agentId, state.limitHit?.resetsAt ?? null);
+      this.#d.turnLimit(agentId, state.limitHit?.resetsAt ?? null, state.sessionAccount);
     }
     state.limitHit = null;
     if (!state.unprompted) this.#afterIdle(agentId, state);
@@ -1260,7 +1262,7 @@ export class SessionManager {
     this.#d.records
       .setStatus(agentId, 'idle')
       .then(() => {
-        if (limit) this.#d.turnLimit?.(agentId, limit.resetsAt);
+        if (limit) this.#d.turnLimit?.(agentId, limit.resetsAt, limit.account);
       })
       .catch((err: unknown) => {
         this.#d.logger.error({ err, agentId }, 'recording the end of a turn failed');
@@ -1275,7 +1277,7 @@ export class SessionManager {
     if (!state.unprompted || !result.isError || state.interrupted || !this.#d.turnLimit) return;
     if (limit === null && !USAGE_LIMIT_TEXT.test(result.error ?? '')) return;
     this.#holdAfterLimit(state);
-    state.unpromptedLimit = { resetsAt: limit?.resetsAt ?? null };
+    state.unpromptedLimit = { resetsAt: limit?.resetsAt ?? null, account: state.sessionAccount };
   }
 
   /** Records the result of a turn the session started by itself; the turn ends when it is idle. */
@@ -1402,6 +1404,7 @@ export class SessionManager {
       }
     }
     state.known = { model: agent.model, effort: agent.effort, account };
+    state.sessionAccount = account;
     const marker: SessionMarker = {
       sessionId: resume,
       configDir: targetDir,

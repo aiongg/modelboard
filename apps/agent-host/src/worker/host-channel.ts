@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import type { EventPublisher } from '@modelboard/core';
 import type {
+  AccountRef,
   WorkerSlotState,
   WorkerStreamMessage,
   WorkerTaskSignal,
@@ -115,9 +116,9 @@ export class HostChannel implements EventPublisher, TurnSlotSource {
    * A turn failed at the account's usage limit. Only a connected host can act on it, so it is
    * not kept; a machine's worker does not send it, as its accounts are the machine's own.
    */
-  sendTurnLimit(resetsAt: Timestamp | null): void {
+  sendTurnLimit(resetsAt: Timestamp | null, account: AccountRef | null): void {
     if (this.outboxMode) return;
-    this.#broadcast({ type: 'turn_limit', resetsAt });
+    this.#broadcast({ type: 'turn_limit', resetsAt, account });
   }
 
   /** Whether task signals go to the outbox. */

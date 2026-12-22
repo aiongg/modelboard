@@ -169,8 +169,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     taskSignal: (_, signal) => {
       channel.sendTask(signal);
     },
-    turnLimit: (_, resetsAt) => {
-      channel.sendTurnLimit(resetsAt);
+    turnLimit: (_, resetsAt, account) => {
+      channel.sendTurnLimit(resetsAt, account);
     },
     // A machine's database has no tasks: the hub's host answers.
     openSubtask: () =>

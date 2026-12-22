@@ -32,6 +32,7 @@ import {
 import type { McpProxy } from '../mcp/proxy.ts';
 import { nextProvisionalSeq } from '../sessions/transcript-merge.ts';
 import type {
+  AccountRef,
   AgentEntry,
   InternalPermissionInput,
   InternalConfigInput,
@@ -147,7 +148,12 @@ export interface SupervisorDeps {
    */
   beforeTurn?: (agentId: AgentId) => Promise<void>;
   /** A turn of the agent stopped at its account's usage limit; a failure is logged. */
-  onTurnLimit?: (agentId: AgentId, resetsAt: Timestamp | null) => Promise<void>;
+  onTurnLimit?: (
+    agentId: AgentId,
+    resetsAt: Timestamp | null,
+    /** The account the turn ran on; undefined from a worker that does not say. */
+    ranOn?: AccountRef | null,
+  ) => Promise<void>;
   /** How long a new worker may take to answer on its socket. */
   startTimeoutMs?: number;
   helloTimeoutMs?: number;
@@ -746,9 +752,11 @@ export class WorkerSupervisor implements LinkCommands {
         void this.#runTool(link, message.callId, message.name, message.args, message.hops);
         return;
       case 'turn_limit':
-        void this.#d.onTurnLimit?.(link.agentId, message.resetsAt).catch((err: unknown) => {
-          this.#d.logger.error({ err, agentId: link.agentId }, 'acting on a usage limit failed');
-        });
+        void this.#d
+          .onTurnLimit?.(link.agentId, message.resetsAt, message.account)
+          .catch((err: unknown) => {
+            this.#d.logger.error({ err, agentId: link.agentId }, 'acting on a usage limit failed');
+          });
         return;
       case 'hello':
         return;
