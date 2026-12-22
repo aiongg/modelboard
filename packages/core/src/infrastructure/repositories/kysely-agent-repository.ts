@@ -2,12 +2,14 @@ import type { KyselySearchRepository } from './kysely-search-repository.ts';
 import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
 import type {
   AgentConfigFields,
+  AgentContext,
   AgentFreshStart,
   AgentId,
   AgentRewind,
   AgentRuntimeFields,
   AgentStatus,
   MachineId,
+  ModelId,
   TaskId,
   Timestamp,
   ProjectId,
@@ -489,5 +491,27 @@ export class KyselyAgentRepository implements AgentRepository {
       .set({ ...runtimeColumns(fields), updated_at: updatedAt })
       .where('id', '=', id)
       .execute();
+  }
+
+  async updateContext(id: AgentId, context: AgentContext): Promise<void> {
+    await this.db
+      .updateTable('agents')
+      .set({ context_used_tokens: context.usedTokens, context_max_tokens: context.maxTokens })
+      .where('id', '=', id)
+      .execute();
+  }
+
+  async contextWindowOf(model: ModelId): Promise<number | undefined> {
+    const row = await this.db
+      .selectFrom('agents')
+      .select('context_max_tokens')
+      .where('model', '=', model)
+      .where('context_max_tokens', '>', 0)
+      // A first turn's own row may hold a guess (`ContextSampler`).
+      .where('last_activity_at', 'is not', null)
+      .orderBy('last_activity_at', 'desc')
+      .limit(1)
+      .executeTakeFirst();
+    return row?.context_max_tokens ?? undefined;
   }
 }

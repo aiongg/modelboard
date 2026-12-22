@@ -73,9 +73,12 @@ export {
 } from './application/catchup-refresh.ts';
 export type { CatchupRefresh, CatchupRefreshDeps } from './application/catchup-refresh.ts';
 export { NO_COVERS, parseCovers } from './domain/catchup.ts';
+export { HandoffGuardState } from './domain/handoff-guard.ts';
+export type { HandoffGuardRow, HeldMessage } from './domain/handoff-guard.ts';
 export type { CatchupCovers, StoredCatchup } from './domain/catchup.ts';
 export { briefExcerpt, feedAgent } from './application/tasks.ts';
 export {
+  continuationOf,
   latestSession,
   makeTaskSessionUseCases,
   SessionLimitError,
