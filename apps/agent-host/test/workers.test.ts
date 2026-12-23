@@ -465,6 +465,7 @@ describe('changeRunConfig', () => {
     });
     await vi.waitFor(async () => {
       expect(await t.statusOf(t.agent.id)).toBe('running');
+      expect(t.runtime.sessions).toHaveLength(1);
     });
     const session = t.runtime.sessions[0];
     if (!session) throw new Error('no session');
