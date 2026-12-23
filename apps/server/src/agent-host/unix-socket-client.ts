@@ -16,6 +16,7 @@ import {
   InternalSummarizeResponse,
   ListCommandsResponse,
   ListEntriesResponse,
+  LiveAgentsResponse,
   ListModelsResponse,
   RewindAgentResponse,
   SSE_HEARTBEAT_MS,
@@ -226,6 +227,13 @@ export class UnixSocketAgentHostClient implements AgentHostClient {
     const reply = await this.#request('GET', path);
     if (reply.status !== 200) throw replyError(path, reply);
     return ListEntriesResponse.parse(reply.body).entries;
+  }
+
+  async liveAgents(): Promise<AgentId[]> {
+    const path = internalPaths.liveAgents();
+    const reply = await this.#request('GET', path);
+    if (reply.status !== 200) throw replyError(path, reply);
+    return LiveAgentsResponse.parse(reply.body).agentIds;
   }
 
   async transcriptRetention(): Promise<TranscriptRetention[]> {

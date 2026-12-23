@@ -25,6 +25,7 @@
   import { watchAppUpdate } from './lib/realtime/appUpdate.ts';
   import {
     createBoardEventStream,
+    createActiveAgentsStream,
     createChatActivityStream,
     createEventSourceStreams,
     createTaskFeedStream,
@@ -33,6 +34,7 @@
   import { retryLater } from './lib/realtime/retryLater.ts';
   import { onWake } from './lib/realtime/wake.ts';
   import { machineChanges, type MachineSeen } from './lib/core/machineChanges.ts';
+  import { agentsPath } from './lib/routing/routes.ts';
   import { browserHistory, Router } from './lib/routing/router.svelte.ts';
   import { AccountsStore } from './lib/state/accountsStore.svelte.ts';
   import { AgentsStore } from './lib/state/agentsStore.svelte.ts';
@@ -62,6 +64,7 @@
     setGithubStore,
     setHistoryStore,
     setSearchStore,
+    setActiveAgentsStore,
     setUsageStore,
     setSettingsStore,
     setUploadsStore,
@@ -93,6 +96,7 @@
   import { GithubStore } from './lib/state/githubStore.svelte.ts';
   import { HistoryStore } from './lib/state/historyStore.svelte.ts';
   import { SearchStore } from './lib/state/searchStore.svelte.ts';
+  import { ActiveAgentsStore } from './lib/state/activeAgentsStore.svelte.ts';
   import { UsageStore } from './lib/state/usageStore.svelte.ts';
   import { SettingsStore } from './lib/state/settingsStore.svelte.ts';
   import { DiffStores } from './lib/state/diffStore.svelte.ts';
@@ -105,6 +109,7 @@
   import {
     SavedAttachments,
     SavedHistorySearch,
+    SavedHandoffRequest,
     SavedUsageInput,
     SavedDevicePref,
     SavedMessage,
@@ -201,6 +206,19 @@
       projectGateway.getMeta(null).catch(() => undefined);
     },
   };
+  const activeAgentsStore = new ActiveAgentsStore({
+    connect: createActiveAgentsStream(streamOptions),
+    storage: createLocalKeyedStorage('handoff-request', SavedHandoffRequest),
+    // Nothing is sent before `resume`, by when the stores and the router exist.
+    send: (agentId, messageId) => {
+      agentsStore.handOff(agentId, messageId);
+    },
+    onNotSent: ({ name }) => {
+      tasksStore.notify(`Handoff not asked for in time: ${name}`, 'Agents', () => {
+        router.navigate(agentsPath());
+      });
+    },
+  });
   const connectChatActivity = createChatActivityStream(streamOptions);
   const projectsStore = new ProjectsStore(projectGateway);
   const machineGateway = createHttpMachineGateway(http);
@@ -361,6 +379,7 @@
   setRouter(router);
   setHistoryStore(historyStore);
   setSearchStore(searchStore);
+  setActiveAgentsStore(activeAgentsStore);
   setUsageStore(usageStore);
   setUploadsStore(uploadsStore);
   setFilesStores(new FilesStores(createHttpFileGateway(http)));
@@ -377,6 +396,7 @@
       void settingsStore.load();
       void machinesStore.load();
       void agentsStore.resume();
+      activeAgentsStore.resume();
       void uploadsStore.resume();
       pendingWrites.start();
     });

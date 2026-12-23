@@ -24,7 +24,9 @@ import {
 } from '@modelboard/shared';
 import { Router } from 'express';
 import type { AgentHostClient } from '../../agent-host/client.ts';
+import type { ActiveAgentsFeed } from '../active-agents-feed.ts';
 import { ignoreHostDown } from '../host-commands.ts';
+import { openEventStream } from '../sse.ts';
 import { parseWith } from '../validate.ts';
 
 const runSettings = ({ model, effort, account }: Agent) => ({ model, effort, account });
@@ -33,8 +35,13 @@ export const agentsRouter = (
   agents: AgentUseCases,
   host: AgentHostClient,
   settings: SettingsUseCases,
+  active: ActiveAgentsFeed,
 ): Router => {
   const router = Router();
+
+  router.get('/active', (req, res) => {
+    openEventStream(req, res, (send, end) => active.subscribe(send, end));
+  });
 
   router.patch('/:id', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);

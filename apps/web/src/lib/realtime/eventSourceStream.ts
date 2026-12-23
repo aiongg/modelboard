@@ -1,4 +1,5 @@
 import {
+  ActiveAgentsSnapshot,
   apiPaths,
   BoardEvent,
   ChatActivitySnapshot,
@@ -8,6 +9,7 @@ import {
 } from '@modelboard/shared';
 import type { z } from 'zod';
 import { reconnectDelay } from '../core/backoff.ts';
+import type { ConnectActiveAgents } from '../ports/activeAgents.ts';
 import type { ConnectChatActivity } from '../ports/chatActivity.ts';
 import type { ConnectProjectEvents } from '../ports/projectEvents.ts';
 import type { ConnectBoardEvents, ConnectTaskFeed } from '../ports/taskGateway.ts';
@@ -175,6 +177,22 @@ export const createChatActivityStream =
         onOpen: () => undefined,
         onEvent: (snapshot) => {
           onSnapshot(snapshot.chats, snapshot.projects);
+        },
+      },
+      options,
+    );
+
+/** The active agents over SSE; every (re)connect starts with the whole list. */
+export const createActiveAgentsStream =
+  (options: EventSourceStreamOptions = {}): ConnectActiveAgents =>
+  (onSnapshot) =>
+    openEventSource(
+      apiPaths.activeAgents(),
+      ActiveAgentsSnapshot,
+      {
+        onOpen: () => undefined,
+        onEvent: ({ agents }) => {
+          onSnapshot(agents);
         },
       },
       options,

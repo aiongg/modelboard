@@ -21,6 +21,7 @@
     editGroupsPath,
     newChatPath,
     chatViewPath,
+    agentsPath,
     closedPath,
     routePath,
     settingsPath,
@@ -66,6 +67,7 @@
   import TaskPage from './TaskPage.svelte';
   import { goUp, upLink } from './taskUp.ts';
   import { loadNavUsage, navUsage, navUsageAccounts } from './navUsage.ts';
+  import AgentsPage from './AgentsPage.svelte';
   import UsagePage from './UsagePage.svelte';
 
   /**
@@ -318,6 +320,9 @@
     onClosed={() => {
       router.navigate(closedPath());
     }}
+    onAgents={() => {
+      router.navigate(agentsPath());
+    }}
     onUsage={() => {
       router.navigate(usagePath());
     }}
@@ -407,6 +412,8 @@
       {/key}
     {:else if router.route.kind === 'usage'}
       <UsagePage onClose={closeOverlay} />
+    {:else if router.route.kind === 'agents'}
+      <AgentsPage onClose={closeOverlay} />
     {:else if router.route.kind === 'editGroups'}
       <EditGroupsPage compact />
     {/if}

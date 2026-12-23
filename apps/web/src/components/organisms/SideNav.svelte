@@ -1,5 +1,6 @@
 <script lang="ts">
   import Archive from '@lucide/svelte/icons/archive';
+  import Bot from '@lucide/svelte/icons/bot';
   import ChartColumn from '@lucide/svelte/icons/chart-column';
   import House from '@lucide/svelte/icons/house';
   import Menu from '@lucide/svelte/icons/menu';
@@ -85,6 +86,7 @@
     onBoard: () => void;
     onNew: () => void;
     onClosed: () => void;
+    onAgents: () => void;
     onUsage: () => void;
     onSettings: () => void;
     /** Marks Settings, and the menu button: Claude Code deletes chat history early. */
@@ -144,6 +146,7 @@
     onBoard,
     onNew,
     onClosed,
+    onAgents,
     onUsage,
     onSettings,
     settingsWarning,
@@ -162,6 +165,7 @@
 
   const menuRows = $derived<MenuRow[]>([
     { id: 'closed', label: 'Closed tasks', icon: Archive, onSelect: onClosed },
+    { id: 'agents', label: 'Agents', icon: Bot, onSelect: onAgents },
     { id: 'usage', label: 'Usage', icon: ChartColumn, onSelect: onUsage },
     {
       id: 'settings',

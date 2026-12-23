@@ -9,8 +9,8 @@ import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './age
 import { AccountRef, Effort, ModelId } from './agent.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
 import { AskAnswer } from './task.ts';
-import type { AgentId, EntryId, PermissionRequestId, TaskId } from './ids.ts';
-import { ProjectId } from './ids.ts';
+import type { EntryId, PermissionRequestId, TaskId } from './ids.ts';
+import { AgentId, ProjectId } from './ids.ts';
 
 /**
  * Internal link between the api and the agent host: HTTP over a unix socket. Only the api
@@ -49,6 +49,8 @@ export const internalPaths = {
   agentRewind: (id: AgentId) => `/internal/agents/${id}/rewind`,
   /** The agent's window was closed. */
   agentStop: (id: AgentId) => `/internal/agents/${id}/stop`,
+  /** GET: the agents whose process runs, on every linked computer, as LiveAgentsResponse. */
+  liveAgents: () => '/internal/agents/live',
   models: () => '/internal/models',
   transcriptRetention: () => '/internal/transcript-retention',
   /** `account` null: the default Claude config directory. */
@@ -78,6 +80,9 @@ export const PreRunnerWorkersResponse = z.object({
   busy: z.array(z.string()),
 });
 export type PreRunnerWorkersResponse = z.infer<typeof PreRunnerWorkersResponse>;
+
+export const LiveAgentsResponse = z.object({ agentIds: z.array(AgentId) });
+export type LiveAgentsResponse = z.infer<typeof LiveAgentsResponse>;
 
 export const TranscriptEnd = z.enum(['first', 'last']);
 export type TranscriptEnd = z.infer<typeof TranscriptEnd>;

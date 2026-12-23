@@ -1,4 +1,5 @@
 import {
+  ACTIVE_AGENT_MS,
   accountRefOf,
   DEFAULT_AGENT_TITLE,
   forkTitle,
@@ -14,6 +15,7 @@ import {
 } from '@modelboard/shared';
 import type {
   AccountRef,
+  ActiveAgent,
   Agent,
   AgentId,
   AgentPendingPickup,
@@ -622,6 +624,13 @@ export const makeAgentUseCases = ({
     },
 
     /** The chats of every project whose activity the browser shows: see `listActivity`. */
+    /** Agents at work or lately so; `live`: those whose process runs. */
+    listActive: (live: readonly AgentId[]): Promise<ActiveAgent[]> =>
+      repos.agents.listActive(
+        live,
+        new Date(Date.parse(clock.now()) - ACTIVE_AGENT_MS).toISOString() as Timestamp,
+      ),
+
     listChatActivity: (): Promise<ChatActivity[]> => repos.agents.listActivity(TASK_FEED_CHATS_MAX),
   };
 };

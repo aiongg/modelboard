@@ -28,6 +28,7 @@ export * from './owner-message.ts';
 export * from './peer.ts';
 export * from './runner.ts';
 export * from './quota.ts';
+export * from './handoff-limit.ts';
 export * from './settings.ts';
 export * from './task.ts';
 export * from './timestamps.ts';

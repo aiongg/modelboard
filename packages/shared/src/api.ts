@@ -156,6 +156,7 @@ export const apiPaths = {
   claudeAccountLoginCode: (name: string) =>
     `/api/claude-accounts/${encodeURIComponent(name)}/login/code`,
   claudeAccountLogout: (name: string) => `/api/claude-accounts/${encodeURIComponent(name)}/logout`,
+  activeAgents: () => '/api/agents/active',
   agent: (id: AgentId) => `/api/agents/${id}`,
   agentPickup: (id: AgentId) => `/api/agents/${id}/pickup`,
   agentFork: (id: AgentId) => `/api/agents/${id}/fork`,
@@ -675,6 +676,39 @@ export const ChatActivitySnapshot = z.object({
   projects: z.array(Project).default([]),
 });
 export type ChatActivitySnapshot = z.infer<typeof ChatActivitySnapshot>;
+
+/** How long after its last turn an agent whose process ended still counts as active. */
+export const ACTIVE_AGENT_MS = 60 * 60 * 1000;
+
+/** An agent as the Agents screen lists it. */
+export const ActiveAgent = Agent.pick({
+  id: true,
+  projectId: true,
+  title: true,
+  model: true,
+  account: true,
+  status: true,
+  turnStartedAt: true,
+  backgroundJobs: true,
+  waitingPrompts: true,
+  lastActivityAt: true,
+  context: true,
+  handoff: true,
+  freshStart: true,
+  createdAt: true,
+}).extend({
+  /** The open task it is a session of; null for a chat. */
+  task: z.object({ id: TaskId, path: z.string(), title: z.string() }).nullable(),
+});
+export type ActiveAgent = z.infer<typeof ActiveAgent>;
+
+/**
+ * GET /api/agents/active: an SSE stream of the open chats, and sessions of open tasks, on every
+ * computer whose process runs, that are at work, or that worked within `ACTIVE_AGENT_MS`. Each
+ * message is the whole list, sent on connect and again a moment after a change.
+ */
+export const ActiveAgentsSnapshot = z.object({ agents: z.array(ActiveAgent) });
+export type ActiveAgentsSnapshot = z.infer<typeof ActiveAgentsSnapshot>;
 
 /**
  * GET /api/transcript-retention: per Claude account (null: the default one), how many days

@@ -27,6 +27,7 @@ import type {
   FindEntryResponse,
   InternalHealthResponse,
   InternalSummarizeResponse,
+  LiveAgentsResponse,
   ListCommandsResponse,
   ListEntriesResponse,
   ListModelsResponse,
@@ -81,6 +82,8 @@ export interface LinkServerDeps {
    * cannot restart itself.
    */
   restart?: () => void;
+  /** Agents whose process runs (`internalPaths.liveAgents`). */
+  liveAgents?: () => AgentId[];
   /** Workers of releases from before the runner protocol (`internalPaths.preRunnerWorkers`). */
   preRunnerWorkers?: (stopIdle: boolean) => Promise<PreRunnerWorkersResponse>;
   /** Routes for the hub's host, in runner mode (`runnerRoutes`); true when it answered. */
@@ -157,6 +160,11 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
         (method === 'POST' && path === internalPaths.stopPreRunnerWorkers()))
     ) {
       sendJson(res, 200, await deps.preRunnerWorkers(!preRunner));
+      return;
+    }
+    if (method === 'GET' && path === internalPaths.liveAgents() && deps.liveAgents) {
+      const body: LiveAgentsResponse = { agentIds: deps.liveAgents() };
+      sendJson(res, 200, body);
       return;
     }
     if (method === 'GET' && path === '/internal/health') {

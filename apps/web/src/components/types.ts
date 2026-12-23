@@ -39,6 +39,7 @@ import type {
 } from '@modelboard/shared';
 import type { Component, Snippet } from 'svelte';
 import type { Attachment } from 'svelte/attachments';
+import type { ContextGroupId } from '../lib/core/activeAgents.ts';
 import type { AgentActivity } from '../lib/core/agentStatus.ts';
 import type { WrittenItem } from '../lib/core/boardWrites.ts';
 import type { FileRef } from '../lib/core/fileRefs.ts';
@@ -811,4 +812,51 @@ export interface NewChatTaskView {
   readonly color: ProjectColor;
   readonly path: string;
   readonly title: string;
+}
+
+/** An agent on the Agents screen. */
+export interface ActiveAgentView {
+  readonly id: AgentId;
+  /** Null for a project this page does not know. */
+  readonly projectKey: string | null;
+  readonly color: ProjectColor;
+  /** The task's path after the project key; null for a chat. */
+  readonly path: string | null;
+  readonly title: string;
+  readonly state: StatusState;
+  /** The state in words, with the jobs that run. */
+  readonly stateText: string;
+  /** Context size, e.g. "438k"; null before the agent has reported one. */
+  readonly size: string | null;
+  /** Share of the agent's window in use, 0 to 1. */
+  readonly used: number;
+  /** Where the marks fall on the bar, 0 to 1. */
+  readonly reminderAt: number | null;
+  readonly limitAt: number;
+  /** The agent's window, when it is not the one the scale shows, e.g. "200k window". */
+  readonly window: string | null;
+  /** The computer it runs on; null while only one is linked. */
+  readonly machine: string | null;
+  readonly offline: boolean;
+  /** ISO time it last did something; null: now. */
+  readonly activeAt: string | null;
+  readonly model: string;
+  readonly account: string;
+  /** `offer`: the button; null: nothing to show. */
+  readonly handoff: 'offer' | 'asked' | 'done' | 'failed' | null;
+}
+
+export interface ActiveAgentGroupView {
+  readonly id: ContextGroupId;
+  readonly name: string;
+  /** Which agents are in it, e.g. "over 500k"; '' when the name says it. */
+  readonly rule: string;
+  readonly folded: boolean;
+  readonly agents: readonly ActiveAgentView[];
+}
+
+/** A label over the bars, at 0 to 1 of their width. */
+export interface ContextScaleLabel {
+  readonly text: string;
+  readonly at: number;
 }
