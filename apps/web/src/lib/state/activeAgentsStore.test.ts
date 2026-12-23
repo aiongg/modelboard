@@ -46,6 +46,13 @@ const browser = () => {
   return { send, onNotSent, page };
 };
 
+/** The page goes away with its timers. Clearing them also sets the fake clock back. */
+const leavePage = () => {
+  const now = Date.now();
+  vi.clearAllTimers();
+  vi.setSystemTime(now);
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -73,8 +80,7 @@ it('sends a request once its five seconds are over, unless it is undone', () => 
 it('keeps a request over a reload: still undoable, sent once, and asked until the agent answers', () => {
   const { send, page } = browser();
   page().store.ask(agent, 'MB-1');
-  // The page goes away with its timers.
-  vi.clearAllTimers();
+  leavePage();
   vi.advanceTimersByTime(3_000);
   const undone = page();
   expect(undone.store.undoable?.request.name).toBe('MB-1');
@@ -83,7 +89,7 @@ it('keeps a request over a reload: still undoable, sent once, and asked until th
   expect(send).not.toHaveBeenCalled();
 
   undone.store.ask(agent, 'MB-1');
-  vi.clearAllTimers();
+  leavePage();
   vi.advanceTimersByTime(8_000);
   page();
   expect(send).toHaveBeenCalledTimes(1);
@@ -104,7 +110,7 @@ it('keeps a request over a reload: still undoable, sent once, and asked until th
 it('says so instead of sending a request found long after', () => {
   const { send, onNotSent, page } = browser();
   page().store.ask(agent, 'MB-1');
-  vi.clearAllTimers();
+  leavePage();
   vi.advanceTimersByTime(60 * 60_000);
   const { store } = page();
   expect(send).not.toHaveBeenCalled();
