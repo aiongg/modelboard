@@ -28,6 +28,7 @@ import type { RunnerSwitch } from '../machines/runner-switch.ts';
 import type { PairingCodes } from '../machines/pairing-codes.ts';
 import type { AuthOptions } from './auth.ts';
 import { createAuth, requireJsonForMutations } from './auth.ts';
+import { ActiveAgentsFeed } from './active-agents-feed.ts';
 import type { ChatActivityFeed } from './chat-activity-feed.ts';
 import { errorHandler } from './errors.ts';
 import {
@@ -232,7 +233,8 @@ export const createApp = ({
   api.use('/chats', chatsRouter(chatActivity));
   api.use('/search', searchRouter(useCases.search));
   api.use('/history', historyRouter(history));
-  api.use('/agents', agentsRouter(useCases.agents, host, useCases.settings));
+  const activeAgents = new ActiveAgentsFeed(hub, useCases.agents, host, logger);
+  api.use('/agents', agentsRouter(useCases.agents, host, useCases.settings, activeAgents));
   api.use(itemsRouter(useCases.items));
   api.use(tasksRouter(useCases.tasks, useCases.taskSessions, host, hub, logger));
   api.use('/board', boardRouter(boardSlots, hub));

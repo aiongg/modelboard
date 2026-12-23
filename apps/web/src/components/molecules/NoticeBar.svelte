@@ -76,4 +76,10 @@
     font-weight: var(--weight-medium);
     cursor: pointer;
   }
+
+  @media (pointer: coarse) {
+    .action {
+      min-height: 48px;
+    }
+  }
 </style>

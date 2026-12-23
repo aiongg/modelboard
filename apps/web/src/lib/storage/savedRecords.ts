@@ -1,5 +1,6 @@
 import { withProjectNames, type MessageAttachment, type Timestamp } from '@modelboard/shared';
 import { z } from 'zod';
+import type { HandoffRequest } from '../core/activeAgents.ts';
 import type { StoredMessage } from '../state/agentsStore.svelte.ts';
 import type { SaveOp } from '../sync/saveQueue.ts';
 import type { QueuedWrite } from '../sync/writeQueue.ts';
@@ -27,6 +28,14 @@ export const SavedMessage = z.object({
   pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),
   run: z.object({ model: z.string(), effort: z.string() }).optional(),
 }) as unknown as z.ZodType<StoredMessage>;
+
+export const SavedHandoffRequest = z.object({
+  messageId: z.string(),
+  name: z.string(),
+  askedAt: z.number(),
+  before: z.string().nullable(),
+  sent: z.boolean(),
+}) as unknown as z.ZodType<HandoffRequest>;
 
 export const SavedRunChoice = z.object({
   model: z.string(),

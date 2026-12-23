@@ -1,4 +1,5 @@
 import type {
+  ActiveAgent,
   AccountLogin,
   Account,
   AccountQuota,
@@ -134,6 +135,11 @@ export interface AgentRepository {
    * permission decision.
    */
   listActivity(chatLimit: number): Promise<ChatActivity[]>;
+  /**
+   * Open chats and open tasks' sessions that are among `live`, in a turn, waiting on the owner,
+   * have background jobs, or were last active after `activeAfter`.
+   */
+  listActive(live: readonly AgentId[], activeAfter: Timestamp): Promise<ActiveAgent[]>;
   /** Agents in any project whose status is one of `statuses`. */
   listByStatus(statuses: readonly AgentStatus[]): Promise<Agent[]>;
   /** Agents whose `account` or `freshStart.from` is one of `refs`, oldest first. */

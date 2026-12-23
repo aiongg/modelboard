@@ -1,6 +1,7 @@
 import { createContext } from 'svelte';
 import type { Router } from '../routing/router.svelte.ts';
 import type { AccountsStore } from './accountsStore.svelte.ts';
+import type { ActiveAgentsStore } from './activeAgentsStore.svelte.ts';
 import type { AgentsStore } from './agentsStore.svelte.ts';
 import type { AuthStore } from './authStore.svelte.ts';
 import type { BoardStores } from './boardStore.svelte.ts';
@@ -37,6 +38,7 @@ import type { TextDrafts } from './textDrafts.svelte.ts';
 export const [getAuthStore, setAuthStore] = createContext<AuthStore>();
 export const [getBoardStores, setBoardStores] = createContext<BoardStores>();
 export const [getAgentsStore, setAgentsStore] = createContext<AgentsStore>();
+export const [getActiveAgentsStore, setActiveAgentsStore] = createContext<ActiveAgentsStore>();
 export const [getChatActivityStore, setChatActivityStore] = createContext<ChatActivityStore>();
 export const [getQuoteTargetStore, setQuoteTargetStore] = createContext<QuoteTargetStore>();
 export const [getProjectsStore, setProjectsStore] = createContext<ProjectsStore>();

@@ -517,6 +517,7 @@ export const startAgentHost = async (
         );
       },
     }),
+    liveAgents: () => supervisor.live,
     preRunnerWorkers: (stopIdle) => supervisor.preRunnerWorkers(stopIdle),
     rewind,
     forkTranscript: async (agentId) => {

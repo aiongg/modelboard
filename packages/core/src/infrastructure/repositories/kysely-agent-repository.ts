@@ -1,5 +1,12 @@
 import type { KyselySearchRepository } from './kysely-search-repository.ts';
-import { Agent, ChatActivity, DEFAULT_AGENT_TITLE, PickupSnapshot } from '@modelboard/shared';
+import {
+  ActiveAgent,
+  Agent,
+  ChatActivity,
+  DEFAULT_AGENT_TITLE,
+  PickupSnapshot,
+  taskPath,
+} from '@modelboard/shared';
 import type {
   AgentConfigFields,
   AgentFreshStart,
@@ -32,6 +39,16 @@ const toHandoff = (
         manual: row.handoff_manual_turn_started_at === row.handoff_turn_started_at,
       };
 
+const toContext = (
+  row: Pick<Selectable<AgentsTable>, 'context_used_tokens' | 'context_max_tokens'>,
+) =>
+  row.context_used_tokens === null || row.context_max_tokens === null
+    ? null
+    : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens };
+
+const toFreshStart = (json: string | null): unknown =>
+  json === null ? null : (JSON.parse(json) as unknown);
+
 const toPickup = (json: string | null): PickupSnapshot | null =>
   json === null ? null : PickupSnapshot.parse(JSON.parse(json));
 
@@ -61,10 +78,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
       cacheWriteTokens: row.cache_write_tokens,
       costUsd: row.cost_usd,
     },
-    context:
-      row.context_used_tokens === null || row.context_max_tokens === null
-        ? null
-        : { usedTokens: row.context_used_tokens, maxTokens: row.context_max_tokens },
+    context: toContext(row),
     handoff: toHandoff(row),
     pendingPickup: pickup && {
       agentId: pickup.agentId,
@@ -74,7 +88,7 @@ const toEntity = (row: Selectable<AgentsTable>): Agent => {
     },
     forkedFrom: row.forked_from === null ? null : (JSON.parse(row.forked_from) as unknown),
     rewinds: parseRewinds(row.rewinds),
-    freshStart: row.fresh_start === null ? null : (JSON.parse(row.fresh_start) as unknown),
+    freshStart: toFreshStart(row.fresh_start),
     closedAt: row.closed_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -217,6 +231,75 @@ export class KyselyAgentRepository implements AgentRepository {
         lastActivityAt: row.last_activity_at,
         handoff: toHandoff(row),
         createdAt: row.created_at,
+      }),
+    );
+  }
+
+  async listActive(live: readonly AgentId[], activeAfter: Timestamp): Promise<ActiveAgent[]> {
+    const rows = await this.db
+      .selectFrom('agents')
+      .leftJoin('tasks', 'tasks.id', 'agents.task_id')
+      .select([
+        'agents.id',
+        'agents.project_id',
+        'agents.task_id',
+        'agents.title',
+        'agents.model',
+        'agents.account',
+        'agents.status',
+        'agents.turn_started_at',
+        'agents.background_jobs',
+        'agents.waiting_prompts',
+        'agents.last_activity_at',
+        'agents.context_used_tokens',
+        'agents.context_max_tokens',
+        'agents.handoff_turn_started_at',
+        'agents.handoff_after_activity_at',
+        'agents.handoff_manual_turn_started_at',
+        'agents.fresh_start',
+        'agents.created_at',
+        'tasks.title as task_title',
+        'tasks.path as task_path',
+        'tasks.number as task_number',
+      ])
+      .where('agents.closed_at', 'is', null)
+      .where((eb) => eb.or([eb('agents.task_id', 'is', null), eb('tasks.lifecycle', '=', 'open')]))
+      .where((eb) =>
+        eb.or([
+          ...(live.length > 0 ? [eb('agents.id', 'in', live)] : []),
+          eb('agents.status', 'in', ['queued', 'running', 'awaiting_permission']),
+          eb('agents.background_jobs', '>', 0),
+          eb('agents.waiting_prompts', '>', 0),
+          eb('agents.last_activity_at', '>', activeAfter),
+        ]),
+      )
+      .orderBy('agents.created_at')
+      .orderBy('agents.id')
+      .execute();
+    return rows.map((row) =>
+      ActiveAgent.parse({
+        id: row.id,
+        projectId: row.project_id,
+        title: row.title,
+        model: row.model,
+        account: row.account,
+        status: row.status,
+        turnStartedAt: row.turn_started_at,
+        backgroundJobs: row.background_jobs,
+        waitingPrompts: row.waiting_prompts,
+        lastActivityAt: row.last_activity_at,
+        context: toContext(row),
+        handoff: toHandoff(row),
+        freshStart: toFreshStart(row.fresh_start),
+        createdAt: row.created_at,
+        task:
+          row.task_id === null
+            ? null
+            : {
+                id: row.task_id,
+                path: taskPath({ number: row.task_number ?? 0, path: row.task_path }),
+                title: row.task_title,
+              },
       }),
     );
   }

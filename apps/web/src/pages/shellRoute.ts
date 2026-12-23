@@ -62,6 +62,7 @@ export const routeStep = (route: Route, context: ShellRouteContext): RouteStep =
         : redirect(settingsPath(null, route.section));
     case 'historyReader':
     case 'usage':
+    case 'agents':
     case 'editGroups':
       return { kind: 'stay' };
     case 'legacy':
@@ -102,7 +103,7 @@ export const showRoute = (
   }
 };
 
-/** Settings, history, usage and Edit groups lie over the page they were opened from, which stays as it was. */
+/** Settings, history, usage, the agents and Edit groups lie over the page they were opened from, which stays as it was. */
 export const pageRouteOf = (router: Router): Route =>
   isOverlayRoute(router.route) && router.under !== null
     ? parseRoute(router.under.split('?', 1)[0] ?? '')

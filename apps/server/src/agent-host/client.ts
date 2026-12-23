@@ -56,6 +56,8 @@ export interface AgentHostClient extends TranscriptReader {
    * message and everything after it leave the conversation. Resolves with the agent once done.
    */
   rewind(agentId: AgentId, input: RewindAgentInput): Promise<Agent>;
+  /** The agents whose process runs, on every linked computer. */
+  liveAgents(): Promise<AgentId[]>;
   /** An event the api's own writes produced: a task's, to route, or `settings.changed`. */
   taskEvent(event: HostEvent): Promise<void>;
   /** The agent's transcript entries with seq above `after`, one page. */

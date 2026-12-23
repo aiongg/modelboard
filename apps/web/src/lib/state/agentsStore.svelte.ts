@@ -609,9 +609,9 @@ export class AgentsStore {
    * kept across reloads, retried with the same id, run after any running turn. Its reply offers
    * to pick up in a new chat.
    */
-  handOff(agentId: AgentId): void {
+  handOff(agentId: AgentId, messageId: MessageId = newMessageId()): void {
     this.#queue(agentId, {
-      id: newMessageId(),
+      id: messageId,
       text: '',
       createdAt: nowTimestamp(),
       attachments: [],
