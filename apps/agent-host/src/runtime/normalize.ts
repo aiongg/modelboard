@@ -36,7 +36,9 @@ const ZERO: AgentUsage = {
 const USAGE_KEYS = Object.keys(ZERO) as (keyof AgentUsage)[];
 
 /** What a model request read and wrote: the conversation's size once it is answered. */
-const contextTokens = (usage: SDKAssistantMessage['message']['usage'] | undefined): number =>
+export const contextTokens = (
+  usage: SDKAssistantMessage['message']['usage'] | undefined,
+): number =>
   usage === undefined
     ? 0
     : usage.input_tokens +

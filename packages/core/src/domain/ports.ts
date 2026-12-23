@@ -454,7 +454,7 @@ export interface TaskCatchupRepository {
 /** Written by the hub's host only. */
 export interface HandoffGuardRepository {
   find(agentId: AgentId): Promise<HandoffGuardRow | undefined>;
-  /** The agents whose guard has something to follow up. */
+  /** The agents whose guard has something to follow up, or messages held. */
   listUnsettled(): Promise<AgentId[]>;
   save(row: HandoffGuardRow): Promise<void>;
   remove(agentId: AgentId): Promise<void>;
@@ -463,6 +463,8 @@ export interface HandoffGuardRepository {
   /** In the order they came. */
   listHeld(agentId: AgentId): Promise<InternalMessageInput[]>;
   release(messageId: MessageId): Promise<void>;
+  /** Moves what is held for one agent behind what is held for another. */
+  moveHeld(from: AgentId, to: AgentId): Promise<void>;
 }
 
 export interface ProjectFolderRepository {

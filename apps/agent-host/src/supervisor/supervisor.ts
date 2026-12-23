@@ -147,6 +147,8 @@ export interface SupervisorDeps {
    * and the message goes on.
    */
   beforeTurn?: (agentId: AgentId) => Promise<void>;
+  /** Keeps a message for the chat that continues an agent's full one (`HandoffGuard.hold`). */
+  holdMessage?: (agentId: AgentId, input: InternalMessageInput) => Promise<boolean>;
   /** A turn of the agent stopped at its account's usage limit; a failure is logged. */
   onTurnLimit?: (
     agentId: AgentId,
@@ -325,8 +327,19 @@ export class WorkerSupervisor implements LinkCommands {
     this.#d.machineSlots?.close();
   }
 
+  /** The release of the agent's connected worker; null when it has none. */
+  workerRelease(agentId: AgentId): string | null {
+    return this.#links.get(agentId)?.hello.release ?? null;
+  }
+
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
     await this.#requireAgent(agentId);
+    if (await this.#d.holdMessage?.(agentId, input)) return;
+    await this.deliver(agentId, input);
+  }
+
+  /** Sends the message to the agent's worker, however large the agent's context is. */
+  async deliver(agentId: AgentId, input: InternalMessageInput): Promise<void> {
     await this.#d.beforeTurn?.(agentId).catch((err: unknown) => {
       this.#d.logger.error({ err, agentId }, 'preparing the turn failed');
     });

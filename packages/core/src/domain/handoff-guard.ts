@@ -16,6 +16,8 @@ export const HandoffGuardState = z.object({
     'requested',
     /** A chat without a task wrote its handoff: the next message opens the chat that goes on. */
     'written',
+    /** No handoff came of it: the held messages go to the chat itself. */
+    'returning',
   ]),
   /** The context size the last reminder was for. */
   remindedAt: z.number().nullable().default(null),

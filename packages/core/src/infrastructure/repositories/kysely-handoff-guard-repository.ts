@@ -29,6 +29,7 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
       .selectFrom('handoff_guards')
       .select('agent_id')
       .where('settled', '=', 0)
+      .union(this.db.selectFrom('held_messages').select('agent_id'))
       .execute();
     return rows.map((r) => r.agent_id as AgentId);
   }
@@ -47,17 +48,12 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
   }
 
   async hold({ agentId, input }: HeldMessage, at: Timestamp): Promise<void> {
-    const last = await this.db
-      .selectFrom('held_messages')
-      .select((eb) => eb.fn.max('position').as('position'))
-      .where('agent_id', '=', agentId)
-      .executeTakeFirst();
     await this.db
       .insertInto('held_messages')
       .values({
         id: input.messageId,
         agent_id: agentId,
-        position: Number(last?.position ?? 0) + 1,
+        position: (await this.#lastPosition(agentId)) + 1,
         input: JSON.stringify(input),
         created_at: at,
       })
@@ -75,7 +71,25 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
     return rows.map((r) => InternalMessageInput.parse(JSON.parse(r.input)));
   }
 
+  async moveHeld(from: AgentId, to: AgentId): Promise<void> {
+    const last = await this.#lastPosition(to);
+    await this.db
+      .updateTable('held_messages')
+      .set((eb) => ({ agent_id: to, position: eb('position', '+', last) }))
+      .where('agent_id', '=', from)
+      .execute();
+  }
+
   async release(messageId: MessageId): Promise<void> {
     await this.db.deleteFrom('held_messages').where('id', '=', messageId).execute();
+  }
+
+  async #lastPosition(agentId: AgentId): Promise<number> {
+    const last = await this.db
+      .selectFrom('held_messages')
+      .select((eb) => eb.fn.max('position').as('position'))
+      .where('agent_id', '=', agentId)
+      .executeTakeFirst();
+    return Number(last?.position ?? 0);
   }
 }

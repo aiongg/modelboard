@@ -66,6 +66,9 @@ import {
 } from './supervisor/launcher.ts';
 import { MachineSlots, ProcMeminfoProbe, SlotScheduler } from './supervisor/slot-scheduler.ts';
 import { AutoAccount } from './supervisor/auto-account.ts';
+import { ContextSampler } from './supervisor/context-sampler.ts';
+import { HandoffGuard } from './supervisor/handoff-guard.ts';
+import type { HandoffGuardDeps } from './supervisor/handoff-guard.ts';
 import { HandoffScheduler } from './supervisor/handoff-scheduler.ts';
 import { WorkerSupervisor } from './supervisor/supervisor.ts';
 import { TaskSessions } from './supervisor/task-sessions.ts';
@@ -100,6 +103,9 @@ export interface StartAgentHostOptions {
   logger?: Logger;
   /** The model runtime; the Claude Agent SDK unless given (tests pass a fake). */
   runtime?: AgentRuntime;
+  /** Tests shorten the times of the handoff guard and of the context readings. */
+  handoffGuard?: Pick<HandoffGuardDeps, 'tickMs' | 'promptWaitMs'>;
+  contextSampleMs?: number;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
   outboxRefreshMs?: number;
   /** Tests: called after a machine's `task_signal` op was applied and the task told. */
@@ -279,6 +285,7 @@ export const startAgentHost = async (
     },
     decidePermission: (agentId, requestId, input) =>
       supervisor.decidePermission(agentId, requestId, { ...input, fromAsk: true }),
+    limitHandoff: (agentId) => guard.requested(agentId),
     clock: systemClock,
     logger,
   });
@@ -387,8 +394,24 @@ export const startAgentHost = async (
       taskRuntime.handoffRecorded(request.sessionId, supervisor.workerProtocol(request.sessionId)),
     logger,
     beforeStart,
+    holdMessage: (agentId, input) => guard.hold(agentId, input),
     beforeTurn: (agentId) => autoAccount.beforeTurn(agentId),
     onTurnLimit: (agentId, resetsAt, ranOn) => autoAccount.onTurnLimit(agentId, resetsAt, ranOn),
+  });
+  const guard = new HandoffGuard({
+    repos,
+    clock: systemClock,
+    agents: useCases.agents,
+    supervisor,
+    logger,
+    ...options.handoffGuard,
+  });
+  const sampler = new ContextSampler({
+    repos,
+    configDirs,
+    localOnly: !runner,
+    logger,
+    ...(options.contextSampleMs !== undefined && { intervalMs: options.contextSampleMs }),
   });
   // Runner mode is left out: its agent writes are copied to the hub (`enableOutboxCapture`).
   if (STORE_ACCOUNT_EMAILS && !runner) {
@@ -427,7 +450,9 @@ export const startAgentHost = async (
     dropSwitchHandoff: (agentId) => useCases.autoAccount.dropSwitchHandoff(agentId),
     logger,
   });
+  sampler.start();
   if (!runner) {
+    guard.start();
     handoffs.start();
     taskRuntime.start();
     autoAccount.start();
@@ -596,6 +621,7 @@ export const startAgentHost = async (
     link.endStreams();
     link.server.closeIdleConnections();
     handoffs.close();
+    const guardClosed = Promise.all([guard.close(), sampler.close()]);
     taskRuntime.close();
     const autoAccountClosed = autoAccount.close();
     stopRouting();
@@ -606,7 +632,7 @@ export const startAgentHost = async (
       if (!keepWorkers) await inProcess?.shutdown('Interrupted: agent host stopped.');
       await closed;
       await outboxReader.close();
-      await Promise.all([...background, autoAccountClosed, limitsRead]);
+      await Promise.all([...background, autoAccountClosed, guardClosed, limitsRead]);
       if (!options.database) await db.destroy();
     } finally {
       try {
