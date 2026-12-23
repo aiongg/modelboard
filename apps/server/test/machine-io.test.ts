@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FileContent, ListDirsResponse, ProjectId } from '@modelboard/shared';
+import { newItemId, newMessageId, NOT_A_CARD } from '@modelboard/shared';
+import type { BoardItem, FileContent, ListDirsResponse, ProjectId } from '@modelboard/shared';
 import { afterEach, expect, it } from 'vitest';
 import { startTwoBoards, until } from './two-boards.ts';
 import type { TwoBoards } from './two-boards.ts';
@@ -90,6 +91,52 @@ it('sandboxes an SVG that a machine sends and stores an upload on the machine', 
   expect(upload.status).toBe(200);
   const { path } = (await upload.json()) as { path: string };
   expect(readFileSync(join(dir, path), 'utf8')).toBe('uploaded');
+});
+
+it('gives a machine’s agent the image and the large mockup attached to a message', async () => {
+  const { two, hub, mac, folder } = await setup();
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  writeFileSync(join(await folder(mac.projectId), 'shot.png'), png);
+  const board = await hub.database.db
+    .selectFrom('boards')
+    .select('id')
+    .where('project_id', '=', mac.projectId)
+    .executeTakeFirstOrThrow();
+  const at = new Date().toISOString();
+  const base = {
+    boardId: board.id,
+    ...{ x: 0, y: 0, width: 288, height: 384, z: 1 },
+    ...NOT_A_CARD,
+    ...{ createdAt: at, updatedAt: at },
+  };
+  const html = `<p>${'x'.repeat(400_000)}</p>`;
+  const items = [
+    { ...base, id: newItemId(), kind: 'file', data: { path: 'shot.png' } },
+    { ...base, id: newItemId(), kind: 'mockup', data: { title: 'Big', html } },
+  ] as unknown as BoardItem[];
+  for (const item of items) await hub.repos.items.insert(item);
+
+  await hub.call(
+    'POST',
+    `/api/agents/${mac.agentId}/messages`,
+    {
+      messageId: newMessageId(),
+      text: 'look at this',
+      attachments: items.map(({ id }) => ({ itemId: id })),
+    },
+    202,
+  );
+  const prompt = await until('the machine’s model to get the message', () =>
+    two.machine.runtime.sessions
+      .flatMap((s) => s.prompts.flatMap((p) => p.messages))
+      .find((m) => JSON.stringify(m).includes('look at this')),
+  );
+  expect(prompt).toContainEqual({
+    type: 'image',
+    mediaType: 'image/png',
+    data: png.toString('base64'),
+  });
+  expect(JSON.stringify(prompt)).toContain('x'.repeat(400_000));
 });
 
 it('keeps the remotes of a machine project from the last link-up', async () => {

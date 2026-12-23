@@ -179,7 +179,12 @@ export const createApp = ({
   const remote = (segment: string) => remoteProjectHandler(projectRepo, forward, segment);
 
   app.use(compression());
-  app.use(express.json({ limit: '256kb' }));
+  const browserJson = express.json({ limit: '256kb' });
+  // From the hub: a message for a worker here carries its attached items, mockups among them.
+  const linkJson = express.json({ limit: '32mb' });
+  app.use((req, res, next) => {
+    (auth.linked.has(req) ? linkJson : browserJson)(req, res, next);
+  });
 
   const api = express.Router();
   api.use(requireJsonForMutations);

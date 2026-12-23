@@ -1,4 +1,4 @@
-import type { AttachmentSnapshot, ItemId, ProjectId } from '@modelboard/shared';
+import type { AttachmentSnapshot, BoardItem, ItemId, ProjectId } from '@modelboard/shared';
 import type { ProjectIo, Repositories, TranscriptReader } from '../domain/ports.ts';
 import { kindHandler } from './board-kinds.ts';
 import type { AgentImage } from './files.ts';
@@ -13,7 +13,8 @@ export interface AttachmentsRead {
 /**
  * Board items attached to a message, read as they are now. Only items on the given project's
  * board are found; any other id snapshots as removed. Ids are read once each, in order. When an
- * image can't go to the model, its snapshot says why.
+ * image can't go to the model, its snapshot says why. `given`: the items themselves, where this
+ * computer's database doesn't hold the board; their files are still read from the project here.
  */
 export const readAttachments = async (
   {
@@ -27,11 +28,12 @@ export const readAttachments = async (
   },
   projectId: ProjectId,
   itemIds: readonly ItemId[],
+  given?: readonly BoardItem[],
 ): Promise<AttachmentsRead> => {
   const unique = [...new Set(itemIds)];
   const images = new Map<ItemId, AgentImage>();
   if (unique.length === 0) return { snapshots: [], images };
-  const items = await repos.items.listByProject(projectId, true);
+  const items = given ?? (await repos.items.listByProject(projectId, true));
   const byId = new Map(items.map((item) => [item.id, item]));
   // Read the folder only when an item is found: a gone project has none.
   const found = unique.some((id) => byId.has(id));

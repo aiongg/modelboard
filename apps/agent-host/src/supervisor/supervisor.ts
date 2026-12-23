@@ -381,6 +381,7 @@ export class WorkerSupervisor implements LinkCommands {
         // Workers of earlier releases take an agent's message into the running turn only so.
         await this.#command(link, workerPaths.messages(), {
           ...(await this.#withSenderTitle(link, input)),
+          ...(await this.#attachedItems(link, agentId, input)),
           midTurn: true,
         });
         return;
@@ -406,6 +407,20 @@ export class WorkerSupervisor implements LinkCommands {
     if (source.agentSend !== true || source.title !== undefined) return input;
     const sender = await this.#d.repos.agents.findById(source.agentId);
     return sender ? { ...input, source: { ...source, title: sender.title } } : input;
+  }
+
+  /** What a worker on a machine needs of the attached items: only the hub's database has them. */
+  async #attachedItems(
+    link: WorkerLink,
+    agentId: AgentId,
+    input: InternalMessageInput,
+  ): Promise<Pick<InternalMessageInput, 'attachedItems'>> {
+    if (link.machineId === null || input.attachments.length === 0) return {};
+    const agent = await this.#d.repos.agents.findById(agentId);
+    if (!agent) return {};
+    const ids = new Set(input.attachments.map((a) => a.itemId));
+    const items = await this.#d.repos.items.listByProject(agent.projectId, true);
+    return { attachedItems: items.filter((item) => ids.has(item.id)) };
   }
 
   /**

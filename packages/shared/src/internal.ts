@@ -6,6 +6,7 @@ import {
   PermissionDecisionInput,
 } from './api.ts';
 import { AgentEntry, AgentEntryKind, MessageSource, PickupSnapshot } from './agent-entry.ts';
+import { BoardItem } from './board-item.ts';
 import { AccountRef, Effort, ModelId } from './agent.ts';
 import { BoardEvent, ProjectEvent } from './events.ts';
 import { AskAnswer } from './task.ts';
@@ -147,6 +148,11 @@ export const InternalMessageInput = MessageFields.extend({
    */
   midTurn: z.boolean().optional(),
   config: InternalConfigInput.optional(),
+  /**
+   * The attached items, for a worker on a machine: it has no copy of the hub's boards. Null for
+   * a kind the worker's release doesn't know.
+   */
+  attachedItems: z.array(BoardItem.nullable().catch(null)).optional(),
 }).refine((input) => messageHasContent(input) || input.pickup !== undefined, {
   error: 'A message needs text or an attachment',
 });

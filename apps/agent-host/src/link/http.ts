@@ -44,12 +44,15 @@ export const accepted = (res: ServerResponse): void => {
   res.writeHead(202).end();
 };
 
-export const readJson = async (req: IncomingMessage): Promise<unknown> => {
+export const readJson = async (
+  req: IncomingMessage,
+  limitBytes = BODY_LIMIT_BYTES,
+): Promise<unknown> => {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > BODY_LIMIT_BYTES) throw new LinkError('validation_failed', 'Body too large');
+    if (size > limitBytes) throw new LinkError('validation_failed', 'Body too large');
     chunks.push(chunk);
   }
   if (size === 0) return {};
