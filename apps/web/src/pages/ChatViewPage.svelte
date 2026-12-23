@@ -13,6 +13,7 @@
     getTasksStore,
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
+  import { followContinuation } from './followContinuation.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import { PinnedNav } from './pinnedNav.ts';
   import { goBack } from './railNav.svelte.ts';
@@ -51,6 +52,8 @@
       tasks.markOpened(navKey('chat', id));
     });
   });
+
+  followContinuation(agents, router, () => agentId);
 
   function makeTask() {
     if (!agent) return;

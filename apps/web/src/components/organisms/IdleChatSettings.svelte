@@ -3,6 +3,7 @@
   import {
     DEFAULT_HANDOFF_INSTRUCTION,
     HANDOFF_INSTRUCTION_MAX,
+    HANDOFF_LIMIT_TOKENS,
     HANDOFF_REMINDER_STEP,
   } from '@modelboard/shared';
   import { formatTokens } from '../../lib/core/usage.ts';
@@ -141,6 +142,10 @@
     An agent at work with this much context is asked to wrap up and hand off, again every {formatTokens(
       HANDOFF_REMINDER_STEP,
     )} tokens.
+  </p>
+  <p class="hint">
+    At {formatTokens(HANDOFF_LIMIT_TOKENS)} tokens every chat hands off at its next turn. This limit is
+    fixed.
   </p>
   <div class="field">
     <label class="label" for="settings-handoff-instruction">Instruction</label>

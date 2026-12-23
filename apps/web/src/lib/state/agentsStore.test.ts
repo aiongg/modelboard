@@ -296,3 +296,57 @@ it('tells its owner of each message written to a chat', () => {
   store.send(agentId, 'hello');
   expect(queued).toEqual([agentId]);
 });
+
+it.each(['live', 'missed while offline'])(
+  'keeps a message sent to a full chat until it arrives in the chat that continues it (%s)',
+  async (how) => {
+    const storage = {
+      drafts: memory<string>(),
+      draftAttachments: memory<readonly MessageAttachment[]>(),
+      runChoices: memory<RunChoice>(),
+      outbox: memory<StoredMessage>(),
+      seen: memory<Timestamp>(),
+    };
+    const chat = (fields: Partial<Agent>) =>
+      ({
+        id: newAgentId(),
+        projectId: newProjectId(),
+        taskId: null,
+        parentAgentId: null,
+        closedAt: null,
+        freshStart: null,
+        context: null,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        ...fields,
+      }) as unknown as Agent;
+    const old = chat({ context: { usedTokens: 600_000, maxTokens: 1_000_000 } });
+    const next = chat({ parentAgentId: old.id });
+    const sendMessage = vi.fn<AgentGateway['sendMessage']>(() => Promise.resolve());
+    const listEntries = vi.fn<AgentGateway['listEntries']>(() => Promise.resolve([]));
+    const gateway = { sendMessage, listEntries } as unknown as AgentGateway;
+
+    const before = new AgentsStore(gateway, storage);
+    before.upsert(old);
+    before.send(old.id, 'go on');
+    await vi.waitFor(() => {
+      expect(before.outbox.get(old.id)?.[0]?.state).toBe('sent');
+    });
+
+    const store = new AgentsStore(gateway, storage);
+    await store.resume();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    const [message] = store.outbox.get(old.id) ?? [];
+    expect(message).toMatchObject({ text: 'go on', state: 'sent' });
+
+    const entry = { id: message?.id, agentId: next.id, seq: 1, kind: 'user_message' } as never;
+    if (how !== 'live') listEntries.mockResolvedValue([entry]);
+    store.upsert(old);
+    store.upsert(next);
+    if (how === 'live') store.applyEntry(entry);
+    await vi.waitFor(() => {
+      expect(store.outbox.has(old.id)).toBe(false);
+    });
+    expect(storage.outbox.loadAll()).toEqual([]);
+    expect(store.continuedIn.get(old.id)).toBe(next.id);
+  },
+);

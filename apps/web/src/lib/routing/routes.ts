@@ -198,6 +198,10 @@ export const taskChatPath = (taskId: TaskId, chat: AgentId | 'new'): string =>
 
 export const chatViewPath = (agentId: AgentId): string => routePath({ kind: 'chatView', agentId });
 
+/** A session's chat: in its task's view, or its own view when it has no task. */
+export const sessionPath = (agentId: AgentId, taskId: TaskId | null): string =>
+  taskId === null ? chatViewPath(agentId) : taskChatPath(taskId, agentId);
+
 /**
  * A chat's or task's path with the message to scroll to and mark (`?entry=`): a chat view, or a
  * task with one of its chats in the middle.

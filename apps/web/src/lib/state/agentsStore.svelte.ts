@@ -3,6 +3,7 @@ import {
   MESSAGE_ATTACHMENTS_MAX,
   isProvisionalSeq,
   newMessageId,
+  overHandoffLimit,
   type Agent,
   type AgentConfigFields,
   type AgentEntry,
@@ -48,6 +49,8 @@ export interface StoredMessage {
   readonly attachments: readonly MessageAttachment[];
   readonly createdAt: Timestamp;
   readonly failed: boolean;
+  /** The server has it, and holds it for the chat that continues this one. */
+  readonly sent?: boolean;
   /** Failed for a reason that may pass, so it is sent again when its machine returns. */
   readonly retryable: boolean;
   readonly handoff?: boolean;
@@ -90,6 +93,10 @@ const isBrieflyAway = (error: unknown): boolean =>
   error instanceof GatewayError &&
   (error.code === 'host_unavailable' || error.code === 'machine_unavailable');
 
+/** The server gives the chat's messages to the chat that continues it. */
+const goesOnElsewhere = (agent: Agent): boolean =>
+  agent.closedAt !== null || overHandoffLimit(agent);
+
 const HANDOFF_FAILED = "Couldn't ask for a handoff";
 export class AgentsStore {
   readonly agents = new SvelteMap<AgentId, Agent>();
@@ -107,6 +114,11 @@ export class AgentsStore {
   readonly runChoices = new SvelteMap<AgentId, RunChoice>();
   /** Messages sent from this device, until their `user_message` entry arrives. */
   readonly outbox = new SvelteMap<AgentId, OutgoingMessage[]>();
+  /**
+   * By the chat a message was sent to from this device, the chat it arrived in instead; until
+   * `forgetContinuation`.
+   */
+  readonly continuedIn = new SvelteMap<AgentId, AgentId>();
   /** Last failed command per agent, shown in its chat until dismissed. */
   readonly errors = new SvelteMap<AgentId, string>();
   /** Agents whose transcript has been fetched at least once. */
@@ -173,10 +185,10 @@ export class AgentsStore {
       this.runChoices.set(agentId as AgentId, choice);
     }
     const stored = storage.outbox.loadAll().map(([, message]) => message);
-    for (const { agentId, failed, retryable, ...message } of stored.sort((a, b) =>
+    for (const { agentId, failed, sent, retryable, ...message } of stored.sort((a, b) =>
       a.createdAt < b.createdAt ? -1 : 1,
     )) {
-      const state = failed ? 'failed' : 'sending';
+      const state = failed ? 'failed' : sent === true ? 'sent' : 'sending';
       if (retryable) this.#unsent.add(message.id);
       this.outbox.set(agentId, [...(this.outbox.get(agentId) ?? []), { ...message, state }]);
     }
@@ -307,6 +319,33 @@ export class AgentsStore {
     this.#noteRewinds(agent);
     if (current && !optimistic && current.updatedAt > agent.updatedAt) return;
     this.agents.set(agent.id, agent);
+    this.#findMoved();
+  }
+
+  /**
+   * Loads the chats that may have received a sent message in place of the chat it was sent to,
+   * whose entries may have been missed while offline. `#merge` drops the message once it is
+   * seen there.
+   */
+  #findMoved(): void {
+    const chats = [...this.outbox]
+      .filter(([, messages]) => messages.some((m) => m.state === 'sent'))
+      .map(([agentId]) => agentId);
+    // Grows with each chat that went on in another one itself.
+    for (const id of chats) {
+      const from = this.agents.get(id);
+      if (!from || !goesOnElsewhere(from)) continue;
+      for (const agent of this.agents.values()) {
+        if (agent.parentAgentId !== id || agent.taskId !== from.taskId) continue;
+        if (chats.includes(agent.id)) continue;
+        chats.push(agent.id);
+        void this.ensureEntries(agent.id);
+      }
+    }
+  }
+
+  forgetContinuation(agentId: AgentId): void {
+    this.continuedIn.delete(agentId);
   }
 
   /**
@@ -810,7 +849,15 @@ export class AgentsStore {
         ...(message.run && { model: message.run.model, effort: message.run.effort }),
       });
       this.#setOutgoing(agentId, message.id, 'sent');
-      this.#storage.outbox.remove(message.id);
+      const agent = this.agents.get(agentId);
+      const waits = this.outbox.get(agentId)?.some((m) => m.id === message.id) === true;
+      if (waits && agent && goesOnElsewhere(agent)) {
+        // Its entry may take a whole handoff turn: until then a reload still shows it.
+        this.#store(agentId, { ...message, state: 'sent' });
+        this.#findMoved();
+      } else {
+        this.#storage.outbox.remove(message.id);
+      }
     } catch (error) {
       this.#setOutgoing(agentId, message.id, 'failed');
       if (isRetryable(error)) this.#unsent.add(message.id);
@@ -833,6 +880,7 @@ export class AgentsStore {
       attachments,
       createdAt,
       failed,
+      ...(state === 'sent' && { sent: true }),
       retryable,
       ...(handoff === true && { handoff }),
       ...(pickedUpFrom && { pickedUpFrom }),
@@ -895,12 +943,15 @@ export class AgentsStore {
     const delta = this.deltas.get(agentId);
     if (delta && incoming.some((e) => e.id === delta.entryId)) this.deltas.delete(agentId);
     const echoed: string[] = incoming.filter((e) => e.kind === 'user_message').map((e) => e.id);
-    const outbox = this.outbox.get(agentId);
-    if (outbox?.some((m) => echoed.includes(m.id))) {
-      for (const id of echoed) this.#storage.outbox.remove(id);
+    if (echoed.length === 0) return;
+    for (const [sentTo, outbox] of [...this.outbox]) {
+      const arrived = outbox.filter((m) => echoed.includes(m.id));
+      if (arrived.length === 0) continue;
+      for (const m of arrived) this.#storage.outbox.remove(m.id);
       const rest = outbox.filter((m) => !echoed.includes(m.id));
-      if (rest.length > 0) this.outbox.set(agentId, rest);
-      else this.outbox.delete(agentId);
+      if (rest.length > 0) this.outbox.set(sentTo, rest);
+      else this.outbox.delete(sentTo);
+      if (sentTo !== agentId) this.continuedIn.set(sentTo, agentId);
     }
   }
 }
