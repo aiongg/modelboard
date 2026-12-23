@@ -14,7 +14,7 @@ import type {
 import { NotFoundError } from '@modelboard/core';
 import type { MachineUpdateAttempt, MetaResponse } from '@modelboard/shared';
 import compression from 'compression';
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
 import express from 'express';
 import helmet from 'helmet';
 import type { Logger } from 'pino';
@@ -179,9 +179,9 @@ export const createApp = ({
   const remote = (segment: string) => remoteProjectHandler(projectRepo, forward, segment);
 
   app.use(compression());
-  const browserJson = express.json({ limit: '256kb' });
+  const browserJson: RequestHandler = express.json({ limit: '256kb' });
   // From the hub: a message for a worker here carries its attached items, mockups among them.
-  const linkJson = express.json({ limit: '32mb' });
+  const linkJson: RequestHandler = express.json({ limit: '32mb' });
   app.use((req, res, next) => {
     (auth.linked.has(req) ? linkJson : browserJson)(req, res, next);
   });
