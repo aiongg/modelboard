@@ -38,8 +38,10 @@ export class ActiveAgentsStore {
 
   readonly #o: ActiveAgentsStoreOptions;
   readonly #now: () => number;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #timers = new Map<AgentId, ReturnType<typeof setTimeout>>();
   /** Requests that reached storage: one gone from there was undone in another tab. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request bookkeeping, not state
   readonly #stored = new Set<MessageId>();
 
   constructor(options: ActiveAgentsStoreOptions) {
@@ -101,6 +103,7 @@ export class ActiveAgentsStore {
 
   #show(agents: readonly ActiveAgent[]): void {
     this.agents = agents;
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local lookup, not state
     const listed = new Map(agents.map((a) => [a.id, a]));
     for (const [id, request] of [...this.requests]) {
       const agent = listed.get(id);

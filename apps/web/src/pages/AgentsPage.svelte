@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ActiveAgent } from '@modelboard/shared';
+  import type { ActiveAgent, AgentId } from '@modelboard/shared';
   import { onMount } from 'svelte';
   import AgentsScreen from '../components/organisms/AgentsScreen.svelte';
   import ItemFullscreen from '../components/templates/ItemFullscreen.svelte';
@@ -158,12 +158,12 @@
     onFold={(id: ContextGroupId) => {
       if (!store.folded.delete(id)) store.folded.add(id);
     }}
-    onOpen={(id) => {
+    onOpen={(id: AgentId) => {
       const agent = byId(id);
       if (!agent) return;
       router.navigate(agent.task ? taskChatPath(agent.task.id, agent.id) : chatViewPath(agent.id));
     }}
-    onHandOff={(id) => {
+    onHandOff={(id: AgentId) => {
       const agent = byId(id);
       if (!agent) return;
       const before = store.requests.get(id);
@@ -175,7 +175,7 @@
       if (undoable) store.undo(undoable.agentId);
     }}
     scrollTop={store.scrollTop}
-    onScroll={(top) => {
+    onScroll={(top: number) => {
       store.scrollTop = top;
     }}
     {onClose}
