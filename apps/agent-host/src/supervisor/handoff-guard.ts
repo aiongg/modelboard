@@ -40,7 +40,7 @@ const MAX_FAILURES = 2;
 const IN_TURN: readonly Agent['status'][] = ['running', 'queued', 'awaiting_permission'];
 
 /** Releases (their commits) whose workers remind their agent themselves. */
-const SELF_REMINDING = /(?:d0f59385|32d6fe3e)/;
+const SELF_REMINDING = /(?:d0f59385|32d6fe3e|4fca35de)/;
 
 const INITIAL = HandoffGuardState.parse({ phase: 'watching' });
 
