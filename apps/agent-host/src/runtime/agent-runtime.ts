@@ -70,8 +70,6 @@ export type RuntimeOutput =
   | { type: 'answering'; uuid: string }
   /** The account's usage limit refused a request; `resetsAt` when the limit lifts, if known. */
   | { type: 'limit'; resetsAt: Timestamp | null }
-  /** The main conversation's context, as of its latest model request. */
-  | { type: 'context'; usedTokens: number }
   /** Claude Code summarised the conversation to free context. */
   | { type: 'compacted'; trigger: 'manual' | 'auto' }
   /**
@@ -166,11 +164,6 @@ export interface SessionSpec {
   canUseTool: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   /** Decides whether the model may end its turn (the Stop hook); null lets every turn end. */
   onStop: ((check: StopCheck) => Promise<StopVerdict>) | null;
-  /**
-   * Called between a round of the main conversation's tool calls and the next model request,
-   * with the tools' names; a text it returns reaches the model with their results.
-   */
-  afterTools: (toolNames: readonly string[]) => Promise<string | null>;
   /**
    * Null: Claude Code reads the project's local settings itself, hooks included. Set: it leaves
    * out the local setting source and the session applies these instead (no hooks).

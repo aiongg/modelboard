@@ -110,7 +110,7 @@ const SettingsFields = z.object({
     .min(1)
     .max(7 * 24 * 60),
   /**
-   * A session at work whose context reaches this is asked, between tool calls, to reach a
+   * A session at work whose context reaches this is asked to reach a
    * stopping point and hand off, and again at each further `HANDOFF_REMINDER_STEP`; null: never.
    */
   remindBusyAboveTokens: RemindBusyAboveTokens,

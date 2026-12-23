@@ -4,6 +4,7 @@ import {
   forkTitle,
   isOwnerTyped,
   newTaskEventId,
+  overHandoffLimit,
   OWNER_QUOTE_ANSWERED_MAX,
   OWNER_QUOTE_TEXT_MAX,
   PEER_REPLY_MAX,
@@ -41,7 +42,7 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { buildForkNote, buildPickupContext } from './pickup.ts';
-import { taskPacket } from './task-sessions.ts';
+import { continuationOf, taskPacket } from './task-sessions.ts';
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
 
@@ -534,6 +535,22 @@ export const makeAgentUseCases = ({
 
     /** Brings a closed chat back; a message to a closed chat does this first. Retry-safe. */
     reopenChat: (id: AgentId): Promise<Agent> => setClosed(id, false),
+
+    /**
+     * The chat as a message to it finds it: open, brought back if it was closed. One closed at
+     * its context limit stays closed once its task went on in another chat, where the agent
+     * host sends the message.
+     */
+    openForMessage: async (id: AgentId): Promise<Agent> => {
+      const agent = await repos.agents.findById(id);
+      if (!agent) throw new NotFoundError('agent', id);
+      if (agent.closedAt === null) return agent;
+      if (agent.taskId !== null && overHandoffLimit(agent)) {
+        const next = continuationOf(await repos.agents.listByTasks([agent.taskId]), id);
+        if (next && next.id !== id) return agent;
+      }
+      return setClosed(id, false);
+    },
 
     /** The newest open chats and the sessions of open tasks, as agents on other machines see them. */
     listForPeers: async (): Promise<PeerAgent[]> => {
