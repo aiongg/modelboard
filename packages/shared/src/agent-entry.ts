@@ -115,6 +115,8 @@ export const PickupSnapshot = z.object({
   firstRequest: z.string().nullable().default(null),
   /** A fork's note (`Agent.forkedFrom`) rather than a pickup's digest; not shown as a pickup. */
   fork: z.boolean().default(false),
+  /** `context` tells of a chat that ran out of context, as it was then: it is not built anew. */
+  ranOut: z.literal(true).optional(),
 });
 export type PickupSnapshot = z.infer<typeof PickupSnapshot>;
 

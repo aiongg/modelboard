@@ -30,7 +30,7 @@ import type {
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { LIMIT_HANDOFF_NOTE } from './handoff-texts.ts';
-import { isStallText } from '../sessions/turn-protocol.ts';
+import { isStallText, PROMPT_TOO_LONG_TEXT } from '../sessions/turn-protocol.ts';
 
 /** What the next session on a task runs with, and the session it takes over from. */
 export interface NextTaskSession {
@@ -63,6 +63,8 @@ export interface TaskSessionsDeps {
   ) => Promise<unknown>;
   /** Whether the agent's handoff was requested because its context reached the limit. */
   limitHandoff?: (agentId: AgentId) => Promise<boolean>;
+  /** Whether the task goes on in a new session after the agent's turn (`HandoffGuard.goesOn`). */
+  goesOn?: (agentId: AgentId, tooLong: boolean) => Promise<boolean>;
   clock: Clock;
   logger: Logger;
   /** How long a working session may show no output before its task counts as stalled. */
@@ -382,6 +384,10 @@ export class TaskSessions {
     const found = await this.#taskOf(agentId);
     if (!found) return;
     const { agent, task } = found;
+    const ofTurn = signal.kind === 'turn_started' || signal.kind === 'turn_ended';
+    // Background jobs still wake a session that another continued; its turns say nothing about
+    // the task.
+    if (ofTurn && (await this.#continued(agent))) return;
     switch (signal.kind) {
       case 'turn_started':
         this.#lastOutput.set(agentId, Date.parse(this.#d.clock.now()));
@@ -418,10 +424,24 @@ export class TaskSessions {
     }
   }
 
+  async #continued(agent: Agent): Promise<boolean> {
+    if (agent.closedAt === null || agent.taskId === null) return false;
+    const sessions = await this.#d.repos.agents.listByTasks([agent.taskId]);
+    return sessions.some((s) => s.parentAgentId === agent.id);
+  }
+
   async #turnEnded(agent: Agent, task: Task, signal: TurnEnded): Promise<void> {
     const { tasks, clock } = this.#d;
     // The user stopped the turn: it leaves the task where it was, unread state included.
     if (signal.interrupted) {
+      if (task.stall) await tasks.recordTurn(task.id, { stall: null });
+      return;
+    }
+    const tooLong = PROMPT_TOO_LONG_TEXT.test(signal.stall?.detail ?? '');
+    if (
+      (signal.stall !== null || signal.ended === 'none') &&
+      (await this.#d.goesOn?.(agent.id, tooLong)) === true
+    ) {
       if (task.stall) await tasks.recordTurn(task.id, { stall: null });
       return;
     }

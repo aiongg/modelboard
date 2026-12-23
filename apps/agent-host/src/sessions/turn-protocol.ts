@@ -8,6 +8,8 @@ import type {
 
 /** How an error reads when the account's usage limit stopped the turn. */
 export const USAGE_LIMIT_TEXT = /usage limit|hit your (?:usage )?limit|limit reached/i;
+/** How an error reads when the conversation no longer fits the model's window. */
+export const PROMPT_TOO_LONG_TEXT = /prompt is too long|exceeds? (?:the )?context limit/i;
 const STALL_DETAIL_MAX = 2_000;
 /** The whole of the CLI's usage-limit message, e.g. "You've hit your weekly limit · resets …". */
 const LIMIT_MESSAGE = /^You['’]ve hit your [^\n]*limit[^\n]*$/i;

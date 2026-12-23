@@ -466,6 +466,12 @@ export interface HandoffGuardRepository {
   remove(agentId: AgentId): Promise<void>;
   /** Keeps a message for the chat that continues the agent's, after those held; once per id. */
   hold(message: HeldMessage, at: Timestamp): Promise<void>;
+  /** The same for messages that go, in order, ahead of those held; again moves them there. */
+  holdFirst(
+    agentId: AgentId,
+    inputs: readonly InternalMessageInput[],
+    at: Timestamp,
+  ): Promise<void>;
   /** In the order they came. */
   listHeld(agentId: AgentId): Promise<InternalMessageInput[]>;
   release(messageId: MessageId): Promise<void>;

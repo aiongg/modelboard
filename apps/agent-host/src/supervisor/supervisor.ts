@@ -64,6 +64,7 @@ import { recoverAgents } from '../sessions/recovery.ts';
 import { hostTools } from '../tools/index.ts';
 import { scopeRefusal } from '../tools/scope.ts';
 import type { AllowAgents } from '../tools/scope.ts';
+import { PROMPT_TOO_LONG_TEXT } from '../sessions/turn-protocol.ts';
 import { startTaskSession } from '../tools/task-binding.ts';
 import type { HandoffHook, SessionOptions } from '../tools/task-binding.ts';
 import type { PeerDirectory } from '../tools/peer.ts';
@@ -149,6 +150,8 @@ export interface SupervisorDeps {
   beforeTurn?: (agentId: AgentId) => Promise<void>;
   /** Keeps a message for the chat that continues an agent's full one (`HandoffGuard.hold`). */
   holdMessage?: (agentId: AgentId, input: InternalMessageInput) => Promise<boolean>;
+  /** A turn of the agent failed because the conversation no longer fits the model's window. */
+  onRanOut?: (agentId: AgentId) => void;
   /** The owner stops the agent's turn. */
   onOwnerStop?: (agentId: AgentId) => void;
   /** A turn of the agent stopped at its account's usage limit; a failure is logged. */
@@ -751,6 +754,11 @@ export class WorkerSupervisor implements LinkCommands {
           message.event.event.type === 'agent.delta'
         ) {
           this.#d.taskRuntime?.output(link.agentId);
+        }
+        if (message.event.event.type === 'agent.entry') {
+          const { entry } = message.event.event;
+          const error = entry.kind === 'turn_result' && entry.isError ? entry.error : null;
+          if (error && PROMPT_TOO_LONG_TEXT.test(error)) this.#d.onRanOut?.(link.agentId);
         }
         if (message.event.event.type === 'agent.upserted') {
           this.#d.taskRuntime?.agentChanged(message.event.event.agent);
