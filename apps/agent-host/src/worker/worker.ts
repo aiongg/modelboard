@@ -207,7 +207,8 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
   const openEvents = (req: IncomingMessage, res: ServerResponse): void => {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-cache' });
     const send = (message: WorkerStreamMessage): void => {
-      res.write(`${JSON.stringify(message)}\n`);
+      // An exiting worker ends the stream while its last writes still land.
+      if (!res.writableEnded) res.write(`${JSON.stringify(message)}\n`);
     };
     send({ type: 'hello', hello: hello() });
     const unsubscribe = channel.subscribe({ send });
