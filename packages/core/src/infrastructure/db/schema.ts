@@ -363,6 +363,23 @@ export interface MachineOutboxTable {
   applied_seq: number;
 }
 
+/** `HandoffGuardState` as JSON; see migration 0042. */
+export interface HandoffGuardsTable {
+  agent_id: string;
+  /** 0 or 1. */
+  settled: number;
+  state: string;
+}
+
+/** Messages waiting for the chat that continues the agent's; `input` is JSON. */
+export interface HeldMessagesTable {
+  id: string;
+  agent_id: string;
+  position: number;
+  input: string;
+  created_at: string;
+}
+
 export interface Database {
   projects: ProjectsTable;
   boards: BoardsTable;
@@ -388,4 +405,6 @@ export interface Database {
   search_docs: SearchDocsTable;
   outbox: OutboxTable;
   machine_outbox: MachineOutboxTable;
+  handoff_guards: HandoffGuardsTable;
+  held_messages: HeldMessagesTable;
 }

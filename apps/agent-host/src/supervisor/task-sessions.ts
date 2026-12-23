@@ -29,6 +29,7 @@ import type {
   WorkerTurnStall,
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { LIMIT_HANDOFF_NOTE } from './handoff-texts.ts';
 import { isStallText } from '../sessions/turn-protocol.ts';
 
 /** What the next session on a task runs with, and the session it takes over from. */
@@ -60,6 +61,8 @@ export interface TaskSessionsDeps {
     requestId: PermissionRequestId,
     decision: PermissionDecisionInput & { answer?: AskAnswer },
   ) => Promise<unknown>;
+  /** Whether the agent's handoff was requested because its context reached the limit. */
+  limitHandoff?: (agentId: AgentId) => Promise<boolean>;
   clock: Clock;
   logger: Logger;
   /** How long a working session may show no output before its task counts as stalled. */
@@ -463,8 +466,15 @@ export class TaskSessions {
     const scheduled = isHandoffTurn(latest) && latest.handoff?.manual === false;
     // An account switch's main chat: its successor starts on the chat's account, the switch's.
     const switched = latest.freshStart !== null;
-    const note = !scheduled ? undefined : switched ? SWITCH_HANDOFF_NOTE : SCHEDULED_HANDOFF_NOTE;
     try {
+      const atLimit = (await this.#d.limitHandoff?.(agent.id)) === true;
+      const note = atLimit
+        ? LIMIT_HANDOFF_NOTE
+        : !scheduled
+          ? undefined
+          : switched
+            ? SWITCH_HANDOFF_NOTE
+            : SCHEDULED_HANDOFF_NOTE;
       await this.#d.startTaskSession(task.id, {
         role: latest.role,
         model: latest.model,
@@ -490,6 +500,23 @@ export class TaskSessions {
         logger.error({ err: e, taskId: task.id }, 'noting the failed start failed');
       });
     }
+  }
+
+  /** An agent at its context limit wrote no handoff, and nothing waits for its task to go on. */
+  async handoffGaveUp(agentId: AgentId, reason: string): Promise<void> {
+    const agent = await this.#d.repos.agents.findById(agentId);
+    const task = agent?.taskId ? await this.#d.repos.tasks.findById(agent.taskId) : undefined;
+    if (task?.lifecycle !== 'open') return;
+    await this.#stall(task, agentId, {
+      reason: 'error',
+      detail: `The chat is at its context limit and its handoff failed: ${reason}`,
+      resetsAt: null,
+    });
+    await this.#tellOwner(
+      task.id,
+      `- Session ${agentId} is at its context limit and its handoff failed (${reason}). Send it ` +
+        'a message: the task then goes on in a new chat.',
+    );
   }
 
   /** Puts `line` first in the task's Needs you, keeping what is there. */

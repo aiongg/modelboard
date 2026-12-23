@@ -11,6 +11,7 @@
     atEntry,
     chatViewPath,
     entryOfSearch,
+    sessionPath,
     taskChatPath,
     taskPath,
   } from '../lib/routing/routes.ts';
@@ -141,8 +142,7 @@
 
   /** A new chat (a pickup or a fork): its task's view with it in the middle, else its chat view. */
   function openChat(next: AgentId) {
-    const taskId = agents.get(next)?.taskId ?? null;
-    router.navigate(taskId === null ? chatViewPath(next) : taskChatPath(taskId, next));
+    router.navigate(sessionPath(next, agents.get(next)?.taskId ?? null));
   }
 
   /**

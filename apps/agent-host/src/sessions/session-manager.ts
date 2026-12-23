@@ -52,7 +52,6 @@ import type {
   RuntimeSession,
   TurnResultContent,
 } from '../runtime/agent-runtime.ts';
-import { HandoffReminder } from './handoff-reminder.ts';
 import { openSubtaskKey, remindedBefore } from './open-subtask.ts';
 import type { AgentRecords, UserMessageMark } from './agent-records.ts';
 import { messageBlockStarts } from '../runtime/agent-runtime.ts';
@@ -140,11 +139,6 @@ export interface SessionManagerDeps {
    * local database. A worker on a machine has no tasks there and asks the host.
    */
   openSubtask?: (agentId: AgentId) => Promise<string | null> | undefined;
-  /**
-   * The `remindBusyAboveTokens` setting. Absent or undefined: read the local database. A worker
-   * on a machine asks the host.
-   */
-  remindBusyAbove?: () => Promise<number | null> | undefined;
   /** Puts a fork's conversation in place when the agent host has not (`makeTranscriptFork`). */
   forkTranscript?: (agentId: AgentId) => Promise<void>;
   /** What a chat's new conversation is told about its earlier one (`buildRestoreContext`). */
@@ -175,7 +169,6 @@ interface SessionMarker {
 interface Live {
   session: RuntimeSession;
   marker: SessionMarker;
-  reminder: HandoffReminder;
 }
 
 interface TurnOutcome {
@@ -1422,7 +1415,6 @@ export class SessionManager {
           );
     state.protocol = protocol;
     const localSettings = protocol === null ? null : await readLocalSettings(project.path);
-    const reminder = new HandoffReminder(() => this.#remindBusyAbove(), protocol !== null);
     const session = runtime.openSession(
       {
         cwd: project.path,
@@ -1447,7 +1439,6 @@ export class SessionManager {
           });
         },
         onStop: protocol === null ? null : (check) => protocol.checkStop(check),
-        afterTools: (toolNames) => this.#afterTools(agentId, state, reminder, toolNames),
         localSettings,
       },
       {
@@ -1459,7 +1450,7 @@ export class SessionManager {
         },
       },
     );
-    const live: Live = { session, marker, reminder };
+    const live: Live = { session, marker };
     state.live = live;
     return live;
   }
@@ -1499,29 +1490,6 @@ export class SessionManager {
       afterEntryId: records.anchor(agentId)?.afterEntryId ?? index.lastEntryId,
     });
     return row.ordinal;
-  }
-
-  /** The reminder to hand off that is due now, if any; a failure to tell never holds up the turn. */
-  async #afterTools(
-    agentId: AgentId,
-    state: AgentState,
-    reminder: HandoffReminder,
-    toolNames: readonly string[],
-  ): Promise<string | null> {
-    if (state.handoffTurn) return null;
-    try {
-      const text = await reminder.afterTools(toolNames);
-      if (text !== null) this.#d.logger.info({ agentId }, 'reminding the agent to hand off');
-      return text;
-    } catch (err) {
-      this.#d.logger.warn({ err, agentId }, 'checking for a handoff reminder failed');
-      return null;
-    }
-  }
-
-  async #remindBusyAbove(): Promise<number | null> {
-    const asked = this.#d.remindBusyAbove?.();
-    return asked ?? (await this.#d.repos.settings.get()).remindBusyAboveTokens;
   }
 
   /** See `openSubtaskKey`; a worker on a machine asks the host, which holds the tasks. */
@@ -1632,7 +1600,9 @@ export class SessionManager {
       case 'session':
         if (marker.sessionId === output.sessionId) return;
         marker.sessionId = output.sessionId;
-        records.updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId })).catch(fail);
+        records
+          .updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId, context: null }))
+          .catch(fail);
         // The new conversation exists: the chat resumes it from now on.
         if (marker.freshStart !== null) {
           records.clearFreshStart(agentId, marker.freshStart).catch(fail);
@@ -1663,14 +1633,6 @@ export class SessionManager {
       case 'entry': {
         const { entry } = output;
         if (state.live?.marker === marker) this.#placeTaken(agentId, state);
-        if (
-          state.live?.marker === marker &&
-          entry.kind === 'tool_call' &&
-          entry.parentToolUseId === null &&
-          entry.result
-        ) {
-          state.live.reminder.noteToolCall(entry.name, entry.result.isError);
-        }
         if (state.protocol && state.live?.marker === marker) {
           if (entry.kind === 'tool_call' && entry.parentToolUseId === null && entry.result) {
             state.protocol.noteToolCall(entry.name, entry.result.isError);
@@ -1691,9 +1653,6 @@ export class SessionManager {
         return;
       case 'thinking_unavailable':
         this.#thinkingNotice(agentId, state).catch(fail);
-        return;
-      case 'context':
-        if (state.live?.marker === marker) state.live.reminder.noteContext(output.usedTokens);
         return;
       case 'compacted':
         if (state.live?.marker === marker && state.protocol) {

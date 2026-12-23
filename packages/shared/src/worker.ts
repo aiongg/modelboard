@@ -25,8 +25,8 @@ export const RUNNER_SIGNALS_PROTOCOL = 6;
 export const OPEN_SUBTASK_TOOL = '__open_subtask';
 
 /**
- * The reserved tool name with which a worker on a machine asks for the `remindBusyAboveTokens`
- * setting, which the hub holds: the number as text, or empty for no reminders. After an error
+ * The reserved tool name with which a machine's worker asks for the `remindBusyAboveTokens`
+ * setting, which the hub holds; only workers of releases that remind their agent themselves do: the number as text, or empty for no reminders. After an error
  * (a host that does not know the name) the worker sends no reminder.
  */
 export const REMIND_BUSY_ABOVE_TOOL = '__remind_busy_above';

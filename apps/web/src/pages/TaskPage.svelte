@@ -39,6 +39,7 @@
   } from '../lib/state/context.ts';
   import { navKey } from '../lib/state/tasksStore.svelte.ts';
   import { newChatDraftKey, todoDraftKey } from '../lib/state/textDrafts.svelte.ts';
+  import { followContinuation } from './followContinuation.svelte.ts';
   import type { SetPageChrome } from './pageChrome.ts';
   import MockupFull from '../railCards/MockupFull.svelte';
   import NoteFull from '../railCards/NoteFull.svelte';
@@ -180,6 +181,13 @@
     if (chosen !== null && own(chosen)) return chosen;
     return live?.id ?? starting?.sessionId ?? null;
   });
+  // Without `?chat=` the page shows the newest open chat, which is the one that goes on.
+  followContinuation(
+    agents,
+    router,
+    () => (chosen === 'new' ? null : chosen),
+    () => mockup === null,
+  );
   const brief = $derived(tasks.brief(taskId));
   /** A sub-task's arrow to its parent; on phones the shell's bar holds it in the back button's place. */
   const up = $derived.by(() => {

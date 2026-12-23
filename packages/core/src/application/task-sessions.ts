@@ -287,8 +287,23 @@ export const taskPacket = async (
       (c) =>
         c.kind === 'handoff' && (handoffFrom === undefined || c.sourceSessionId === handoffFrom),
     );
+  // The latest messages an agent sent the previous session may be held for this one, which gets
+  // them after the packet (`HandoffGuard`).
+  const heldFrom = new Map<string, number>();
+  for (const { source } of previous ? await repos.handoffGuards.listHeld(previous.id) : []) {
+    if (source === 'user' || !('agentId' in source)) continue;
+    heldFrom.set(source.agentId, (heldFrom.get(source.agentId) ?? 0) + 1);
+  }
+  const heldLines = new Set(
+    journal.toReversed().filter((e) => {
+      const left = heldFrom.get(e.actor) ?? 0;
+      if (e.type !== 'message_received' || left === 0) return false;
+      heldFrom.set(e.actor, left - 1);
+      return true;
+    }),
+  );
   const messages: PacketMessage[] = journal
-    .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at))
+    .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at) && !heldLines.has(e))
     .map((e) => ({
       at: e.at,
       from: typeof e.payload['from'] === 'string' ? e.payload['from'] : String(e.actor),

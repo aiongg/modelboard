@@ -16,6 +16,7 @@ import { KyselyProjectFolderRepository } from './repositories/kysely-project-fol
 import { KyselyBoardSlotRepository } from './repositories/kysely-board-slot-repository.ts';
 import { KyselyPushRepository } from './repositories/kysely-push-repository.ts';
 import { KyselyTaskCatchupRepository } from './repositories/kysely-task-catchup-repository.ts';
+import { KyselyHandoffGuardRepository } from './repositories/kysely-handoff-guard-repository.ts';
 import { KyselyGithubSummaryRepository } from './repositories/kysely-github-summary-repository.ts';
 import { KyselyLegacyEntryRepository } from './repositories/kysely-legacy-entry-repository.ts';
 import { KyselySettingsRepository } from './repositories/kysely-settings-repository.ts';
@@ -62,6 +63,7 @@ export const createRepositories = (
     outbox: new KyselyOutboxRepository(db),
     machineOutbox: new KyselyMachineOutboxRepository(db),
     snapshot: new KyselySnapshotRepository(db, search),
+    handoffGuards: new KyselyHandoffGuardRepository(db),
   };
 };
 

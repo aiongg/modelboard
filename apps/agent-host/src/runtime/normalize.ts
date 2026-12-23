@@ -36,7 +36,9 @@ const ZERO: AgentUsage = {
 const USAGE_KEYS = Object.keys(ZERO) as (keyof AgentUsage)[];
 
 /** What a model request read and wrote: the conversation's size once it is answered. */
-const contextTokens = (usage: SDKAssistantMessage['message']['usage'] | undefined): number =>
+export const contextTokens = (
+  usage: SDKAssistantMessage['message']['usage'] | undefined,
+): number =>
   usage === undefined
     ? 0
     : usage.input_tokens +
@@ -284,11 +286,6 @@ export class SdkNormalizer {
           out.push({ type: 'limit', resetsAt: null });
         }
         this.#assistant(msg.message.id, msg.message.content, msg.parent_tool_use_id, sink);
-        if (msg.parent_tool_use_id === null) {
-          const usedTokens = contextTokens(msg.message.usage);
-          // A message the CLI wrote itself, such as an error, reports no tokens.
-          if (usedTokens > 0) out.push({ type: 'context', usedTokens });
-        }
         break;
       case 'rate_limit_event': {
         const { status, resetsAt } = msg.rate_limit_info;

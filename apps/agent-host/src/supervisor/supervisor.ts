@@ -147,6 +147,10 @@ export interface SupervisorDeps {
    * and the message goes on.
    */
   beforeTurn?: (agentId: AgentId) => Promise<void>;
+  /** Keeps a message for the chat that continues an agent's full one (`HandoffGuard.hold`). */
+  holdMessage?: (agentId: AgentId, input: InternalMessageInput) => Promise<boolean>;
+  /** The owner stops the agent's turn. */
+  onOwnerStop?: (agentId: AgentId) => void;
   /** A turn of the agent stopped at its account's usage limit; a failure is logged. */
   onTurnLimit?: (
     agentId: AgentId,
@@ -325,13 +329,32 @@ export class WorkerSupervisor implements LinkCommands {
     this.#d.machineSlots?.close();
   }
 
+  /** The release of the agent's connected worker; null when it has none. */
+  workerRelease(agentId: AgentId): string | null {
+    return this.#links.get(agentId)?.hello.release ?? null;
+  }
+
   async sendMessage(agentId: AgentId, input: InternalMessageInput): Promise<void> {
     await this.#requireAgent(agentId);
+    if (await this.#d.holdMessage?.(agentId, input)) return;
+    await this.deliver(agentId, input);
+  }
+
+  /**
+   * Sends the message to the agent's worker, however large the agent's context is. `notify`: a
+   * worker that will not start leaves a notice in the transcript.
+   */
+  async deliver(agentId: AgentId, input: InternalMessageInput, notify = true): Promise<void> {
     await this.#d.beforeTurn?.(agentId).catch((err: unknown) => {
       this.#d.logger.error({ err, agentId }, 'preparing the turn failed');
     });
+    const agent = await this.#d.repos.agents.findById(agentId);
+    if (agent?.freshStart && agent.context !== null && input.handoff !== true) {
+      // This turn starts a new conversation: the size is that of the one it leaves.
+      await this.#d.repos.agents.updateContext(agentId, { ...agent.context, usedTokens: 0 });
+    }
     for (let attempt = 1; ; attempt++) {
-      const link = await this.#ensureWorker(agentId);
+      const link = await this.#ensureWorker(agentId, notify);
       if (isAgentSend(input.source) && link.hello.protocolVersion < AGENT_MESSAGES_PROTOCOL) {
         throw new LinkError(
           'unavailable',
@@ -422,7 +445,13 @@ export class WorkerSupervisor implements LinkCommands {
     return WorkerHandoffReply.parse(reply.body).queued ? 'queued' : 'declined';
   }
 
+  /** The owner's Stop. */
   async interrupt(agentId: AgentId): Promise<void> {
+    this.#d.onOwnerStop?.(agentId);
+    await this.interruptTurn(agentId);
+  }
+
+  async interruptTurn(agentId: AgentId): Promise<void> {
     await this.#forward(agentId, workerPaths.interrupt());
   }
 

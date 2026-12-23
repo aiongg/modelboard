@@ -23,6 +23,7 @@ export const SavedMessage = z.object({
   attachments: SavedAttachments,
   createdAt: z.string(),
   failed: z.boolean(),
+  sent: z.boolean().optional(),
   retryable: z.boolean().default(false),
   handoff: z.boolean().optional(),
   pickedUpFrom: z.object({ itemId: z.string().nullable(), title: z.string() }).optional(),

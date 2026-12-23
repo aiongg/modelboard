@@ -132,9 +132,7 @@ export const agentsRouter = (
   router.post('/:id/messages', async (req, res) => {
     const id = parseWith(AgentId, req.params.id);
     const input = parseWith(SendMessageInput, req.body);
-    let agent = await agents.getAgent(id);
-    // A message to a closed chat brings it back.
-    if (agent.closedAt !== null) agent = await agents.reopenChat(id);
+    const agent = await agents.openForMessage(id);
     const { messageId } = input;
     if (input.handoff === true) {
       await host.sendMessage(id, {

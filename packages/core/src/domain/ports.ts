@@ -1,6 +1,10 @@
 import type {
   ActiveAgent,
   AccountLogin,
+  AgentContext,
+  InternalMessageInput,
+  MessageId,
+  ModelId,
   Account,
   AccountQuota,
   Agent,
@@ -52,6 +56,7 @@ import type {
   ProjectId,
 } from '@modelboard/shared';
 import type { StoredCatchup } from './catchup.ts';
+import type { HandoffGuardRow, HeldMessage } from './handoff-guard.ts';
 import type { SnapshotRow, SnapshotTableName } from './machine-snapshot.ts';
 
 export interface ProjectRepository {
@@ -166,6 +171,13 @@ export interface AgentRepository {
   updateConfig(id: AgentId, fields: AgentConfigFields, updatedAt: Timestamp): Promise<void>;
   /** Writes only the host-owned fields; the agent host is their one writer. */
   updateRuntime(id: AgentId, fields: AgentRuntimeFields, updatedAt: Timestamp): Promise<void>;
+  /**
+   * Writes only the context size, which the agent's worker may write at the same time with the
+   * other runtime fields.
+   */
+  updateContext(id: AgentId, context: AgentContext): Promise<void>;
+  /** The context window last seen for a model; undefined when no agent has recorded one. */
+  contextWindowOf(model: ModelId): Promise<number | undefined>;
   /** Appends a rewind to `Agent.rewinds` unless one with its id is there. Host only. */
   addRewind(id: AgentId, rewind: AgentRewind, updatedAt: Timestamp): Promise<void>;
   /**
@@ -445,6 +457,22 @@ export interface TaskCatchupRepository {
   clearRefreshes(): Promise<void>;
 }
 
+/** Written by the hub's host only. */
+export interface HandoffGuardRepository {
+  find(agentId: AgentId): Promise<HandoffGuardRow | undefined>;
+  /** The agents whose guard has something to follow up, or messages held. */
+  listUnsettled(): Promise<AgentId[]>;
+  save(row: HandoffGuardRow): Promise<void>;
+  remove(agentId: AgentId): Promise<void>;
+  /** Keeps a message for the chat that continues the agent's, after those held; once per id. */
+  hold(message: HeldMessage, at: Timestamp): Promise<void>;
+  /** In the order they came. */
+  listHeld(agentId: AgentId): Promise<InternalMessageInput[]>;
+  release(messageId: MessageId): Promise<void>;
+  /** Moves what is held for one agent behind what is held for another. */
+  moveHeld(from: AgentId, to: AgentId): Promise<void>;
+}
+
 export interface ProjectFolderRepository {
   /** Every folder, deleted ones included, and every entry. */
   load(): Promise<FolderState>;
@@ -559,6 +587,7 @@ export interface Repositories {
   outbox: OutboxRepository;
   machineOutbox: MachineOutboxRepository;
   snapshot: SnapshotRepository;
+  handoffGuards: HandoffGuardRepository;
 }
 
 export interface TransactionRunner {

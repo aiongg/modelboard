@@ -29,6 +29,7 @@ import * as pickupTaskSessions from '../migrations/0036_pickup_task_sessions.ts'
 import * as dropLimitNotes from '../migrations/0037_drop_limit_notes.ts';
 import * as defaultTaskTitles from '../migrations/0038_default_task_titles.ts';
 import * as agentWaitingPrompts from '../migrations/0041_agent_waiting_prompts.ts';
+import * as handoffGuards from './0042_handoff_guards.ts';
 
 /**
  * PostgreSQL's migrations. The baseline creates what SQLite's 0001-0008 end in; later migrations
@@ -65,4 +66,5 @@ export const postgresMigrations: Record<string, Migration> = {
   '0037_drop_limit_notes': dropLimitNotes,
   '0038_default_task_titles': defaultTaskTitles,
   '0041_agent_waiting_prompts': agentWaitingPrompts,
+  '0042_handoff_guards': handoffGuards,
 };

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { createServer, connect } from 'node:net';
 import type { AddressInfo, Server, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDatabase, createRepositories } from '@modelboard/core';
 import type { AppDatabase } from '@modelboard/core';
-import { newAgentId, newMessageId, newProjectId } from '@modelboard/shared';
+import { internalPaths, newAgentId, newMessageId, newProjectId } from '@modelboard/shared';
 import type {
   AgentId,
   CreateAgentResponse,
@@ -23,7 +24,7 @@ import type { Logger } from 'pino';
 import { vi } from 'vitest';
 import { loadConfig as loadHostConfig } from '../../agent-host/src/config.ts';
 import { startAgentHost } from '../../agent-host/src/start.ts';
-import type { AgentHost } from '../../agent-host/src/start.ts';
+import type { AgentHost, StartAgentHostOptions } from '../../agent-host/src/start.ts';
 import type { FakeSession } from '../../agent-host/test/fakes.ts';
 import { FakeRuntime } from '../../agent-host/test/fakes.ts';
 import { loadConfig } from '../src/config.ts';
@@ -80,6 +81,8 @@ export interface Board {
   call<T>(method: string, path: string, body?: unknown, expect?: number): Promise<T>;
   restartApi(): Promise<void>;
   restartHost(): Promise<void>;
+  /** As a deploy does: the workers run on, and the new host adopts them. */
+  restartHostOnly(): Promise<void>;
   /** The workers this board's host runs in process, by agent. */
   workers(): ReadonlyMap<AgentId, { shutdown(notice: string): Promise<void> }>;
   /** `worker_exited` ops this board's host applied from a machine, oldest first. */
@@ -240,6 +243,7 @@ class TestBoard implements Board {
     readonly dir: string,
     private readonly outboxRefreshMs?: number,
     private readonly moveNewMachines = false,
+    private readonly hostOptions: TwoBoardsOptions['host'] = {},
   ) {
     this.#logger = pino({
       level: process.env['TWO_BOARDS_LOG'] ?? 'silent',
@@ -290,6 +294,7 @@ class TestBoard implements Board {
         inProcessProtocol: (agentId) => this.workerProtocols.get(agentId),
         // The API restarts both, in `#restartBoth`.
         onRestart: () => undefined,
+        ...this.hostOptions,
         ...(this.outboxRefreshMs !== undefined && { outboxRefreshMs: this.outboxRefreshMs }),
       },
     );
@@ -386,6 +391,21 @@ class TestBoard implements Board {
     await this.startHost();
   }
 
+  async restartHostOnly(): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      const socketPath = join(this.dir, 'host.sock');
+      const req = request({ socketPath, path: internalPaths.restart(), method: 'POST' }, (res) => {
+        res.resume();
+        res.on('end', resolve);
+      });
+      req.on('error', reject);
+      req.end('{}');
+    });
+    // It stops itself on that command; this waits for it.
+    await this.stopHost();
+    await this.startHost();
+  }
+
   async stop(): Promise<void> {
     await this.#restart.catch(() => undefined);
     await this.stopApi();
@@ -399,6 +419,8 @@ class TestBoard implements Board {
 
 export interface TwoBoardsOptions {
   outboxRefreshMs?: number;
+  /** Times of both hosts' handoff guard and context readings. */
+  host?: Pick<StartAgentHostOptions, 'handoffGuard' | 'contextSampleMs'>;
   /**
    * How the hub takes the new machine: `runner` moves it on its first link, as in production;
    * `instance` (default) leaves it in instance mode for tests that set it up themselves.
@@ -427,6 +449,7 @@ export const startTwoBoards = async (options: TwoBoardsOptions = {}): Promise<Tw
         dir,
         options.outboxRefreshMs,
         name === 'hub' && options.pairing === 'runner',
+        options.host,
       );
       boards.push(board);
       await board.start();

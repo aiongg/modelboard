@@ -51,8 +51,9 @@ export class FakeSession implements RuntimeSession {
     this.models.push(model);
     return Promise.resolve();
   }
+  context = { usedTokens: 1234, maxTokens: 200_000 };
   contextUsage() {
-    return Promise.resolve({ usedTokens: 1234, maxTokens: 200_000 });
+    return Promise.resolve({ ...this.context });
   }
   generateTitle(text: string): Promise<string | null> {
     return new Promise((resolve) => {

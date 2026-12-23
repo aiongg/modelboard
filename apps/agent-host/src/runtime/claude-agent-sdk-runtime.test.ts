@@ -2,13 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RuntimeOutput } from './agent-runtime.ts';
 import { forwardedResourceTools } from '../tools/resources.ts';
 import { forwardedTaskTools } from '../tools/tasks.ts';
-import {
-  isHostTool,
-  makeStopHook,
-  makeToolBatchHook,
-  sdkToolsFor,
-  userMessage,
-} from './claude-agent-sdk-runtime.ts';
+import { isHostTool, makeStopHook, sdkToolsFor, userMessage } from './claude-agent-sdk-runtime.ts';
 
 const stopInput = { hook_event_name: 'Stop' } as never;
 const run = async (block: boolean) => {
@@ -45,19 +39,6 @@ describe('makeStopHook', () => {
     const { outputs, result } = await run(false);
     expect(result).toEqual({});
     expect(outputs).toEqual([]);
-  });
-});
-
-describe('makeToolBatchHook', () => {
-  it('adds the text after the main thread’s tool calls, never after a subagent’s', async () => {
-    const hook = makeToolBatchHook((names) => Promise.resolve(`after ${names.join()}`));
-    const input = { hook_event_name: 'PostToolBatch', tool_calls: [{ tool_name: 'Bash' }] };
-    const call = (extra: object) =>
-      hook({ ...input, ...extra } as never, undefined, { signal: new AbortController().signal });
-    expect(await call({})).toEqual({
-      hookSpecificOutput: { hookEventName: 'PostToolBatch', additionalContext: 'after Bash' },
-    });
-    expect(await call({ agent_id: 'sub-1' })).toEqual({});
   });
 });
 

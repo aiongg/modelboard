@@ -40,6 +40,7 @@ import * as defaultTaskTitles from './0038_default_task_titles.ts';
 import * as boardSlotPinnedAt from './0039_board_slot_pinned_at.ts';
 import * as taskSessionConfig from './0040_task_session_config.ts';
 import * as agentWaitingPrompts from './0041_agent_waiting_prompts.ts';
+import * as handoffGuards from './0042_handoff_guards.ts';
 
 /**
  * SQLite's migrations. Static record: the production build is bundled, so migrations cannot be read
@@ -88,4 +89,5 @@ export const migrations: Record<string, Migration> = {
   '0039_board_slot_pinned_at': boardSlotPinnedAt,
   '0040_task_session_config': taskSessionConfig,
   '0041_agent_waiting_prompts': agentWaitingPrompts,
+  '0042_handoff_guards': handoffGuards,
 };
