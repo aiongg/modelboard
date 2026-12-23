@@ -105,7 +105,7 @@ const CATCHUP_ROUTE = /^\/internal\/tasks\/([^/]+)\/catchup\/refresh$/;
  */
 export interface LinkServer {
   server: Server;
-  /** Ends every open event stream, so the server can close. */
+  /** Ends every open event stream and opens no more, so the server can close. */
   endStreams: () => void;
 }
 
@@ -113,8 +113,13 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
   const { commands, bus, logger } = deps;
   const heartbeatMs = deps.heartbeatMs ?? SSE_HEARTBEAT_MS;
   const streams = new Set<ServerResponse>();
+  let ending = false;
 
   const openEvents = (req: IncomingMessage, res: ServerResponse): void => {
+    if (ending) {
+      res.writeHead(503).end();
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache',
@@ -296,6 +301,8 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
   };
 
   const server = createServer((req, res) => {
+    // Clients reuse open connections, also after `close`, which waits for each of them.
+    if (ending) res.setHeader('Connection', 'close');
     route(req, res).catch((err: unknown) => {
       sendFailure(req, res, err, logger);
     });
@@ -303,6 +310,7 @@ export const createLinkServer = (deps: LinkServerDeps): LinkServer => {
   return {
     server,
     endStreams: () => {
+      ending = true;
       for (const res of streams) res.end();
     },
   };
