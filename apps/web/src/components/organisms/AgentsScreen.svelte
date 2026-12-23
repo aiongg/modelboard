@@ -167,7 +167,11 @@
 </section>
 
 {#snippet row(agent: ActiveAgentView, group: ContextGroupId)}
-  <li class="agent {group}" class:single={!details && agent.window === null} class:offline={agent.offline}>
+  <li
+    class="agent {group}"
+    class:single={!details && agent.window === null}
+    class:offline={agent.offline}
+  >
     <button
       type="button"
       class="open"
