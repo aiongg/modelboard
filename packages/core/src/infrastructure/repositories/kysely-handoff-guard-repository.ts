@@ -90,6 +90,6 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
       .select((eb) => eb.fn.max('position').as('position'))
       .where('agent_id', '=', agentId)
       .executeTakeFirst();
-    return Number(last?.position ?? 0);
+    return last?.position ?? 0;
   }
 }

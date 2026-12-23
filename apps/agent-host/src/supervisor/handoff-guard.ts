@@ -131,7 +131,7 @@ export class HandoffGuard {
     void this.#enqueue(agentId, async () => {
       const { repos } = this.#d;
       const agent = await repos.agents.findById(agentId);
-      if (!agent || agent.turnStartedAt === null || !this.#isLarge(agent, null)) return;
+      if (!agent?.turnStartedAt || !this.#isLarge(agent, null)) return;
       const state = structuredClone((await repos.handoffGuards.find(agentId))?.state ?? INITIAL);
       state.stoppedTurn = agent.turnStartedAt;
       await repos.handoffGuards.save({ agentId, settled: false, state });
@@ -153,9 +153,9 @@ export class HandoffGuard {
     // Sent again after the agent took it.
     if (await repos.marks.findById(input.messageId as string as never)) return true;
     // Its model and effort are in the agent row, which the next chat copies.
-    const { config, midTurn, ...message } = input;
-    void config;
-    void midTurn;
+    const message = { ...input };
+    delete message.config;
+    delete message.midTurn;
     await repos.handoffGuards.hold({ agentId, input: message }, clock.now());
     void this.#look(agentId);
     return true;
@@ -553,7 +553,7 @@ export class HandoffGuard {
     }
     const sessions = agent.taskId === null ? [] : await repos.agents.listByTasks([agent.taskId]);
     let next = continuationOf(sessions, agent.id);
-    if (next && next.closedAt === null && next.turnStartedAt === null && next.status === 'idle') {
+    if (next?.closedAt === null && next.turnStartedAt === null && next.status === 'idle') {
       // Its task packet comes first.
       if (since(next.createdAt, now) < SUCCESSOR_MS) return;
       // It never started: the owner may have started another.

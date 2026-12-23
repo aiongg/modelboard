@@ -114,8 +114,9 @@ const callHandoff = async (session: FakeSession, summary: string) => {
 const LIMIT = 'reached its context limit, so this is its last turn';
 
 it('reminds an agent at work at the threshold and each step, once, also across a restart', async () => {
-  const { hub, newChat } = await start();
-  const { agentId } = await newChat(hub);
+  const two = await start();
+  const { hub } = two;
+  const { agentId } = await two.newChat(hub);
   const session = await working(hub, agentId, 'go');
   await grow(hub, agentId, session, 240_000);
   await quiet();
@@ -214,8 +215,9 @@ it('gives a waiting prompt its time, then puts it in the handoff request', async
 });
 
 it('leaves a stopped chat over the limit alone until its next message, which opens a new chat', async () => {
-  const { hub, newChat } = await start();
-  const { agentId } = await newChat(hub);
+  const two = await start();
+  const { hub } = two;
+  const { agentId } = await two.newChat(hub);
   const session = await working(hub, agentId, 'go');
   session.endTurn();
   await statusIs(hub, agentId, 'idle');
@@ -237,8 +239,9 @@ it('leaves a stopped chat over the limit alone until its next message, which ope
 });
 
 it('takes the held message on in a new chat when the handoff turn fails', async () => {
-  const { hub, newChat } = await start();
-  const { agentId } = await newChat(hub);
+  const two = await start();
+  const { hub } = two;
+  const { agentId } = await two.newChat(hub);
   const session = await working(hub, agentId, 'go');
   session.endTurn();
   await statusIs(hub, agentId, 'idle');
@@ -270,8 +273,9 @@ it('asks for no handoff after a turn the owner stopped, until the next message',
 });
 
 it('leaves the first turn of a new conversation alone, whatever the size of the one before', async () => {
-  const { hub, newChat } = await start();
-  const { agentId } = await newChat(hub);
+  const two = await start();
+  const { hub } = two;
+  const { agentId } = await two.newChat(hub);
   const session = await working(hub, agentId, 'go');
   session.endTurn();
   await statusIs(hub, agentId, 'idle');
