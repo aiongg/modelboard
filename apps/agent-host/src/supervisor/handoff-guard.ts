@@ -11,6 +11,7 @@ import {
 } from '@modelboard/shared';
 import type { Agent, AgentId, InternalMessageInput, Task, Timestamp } from '@modelboard/shared';
 import type { Logger } from 'pino';
+import { LinkError } from '../link/http.ts';
 import { handoffReminder, handOffNow, limitHandoffRequest } from './handoff-texts.ts';
 
 const SECOND = 1_000;
@@ -29,6 +30,10 @@ const SUCCESSOR_MS = 2 * MINUTE;
 const TURN_SETTLES_MS = 10 * SECOND;
 /** Of a task's journal, the latest lines looked through for a handoff. */
 const JOURNAL_LINES = 50;
+/** A turn this young may still show the size of the conversation the chat left behind. */
+const SIZE_SETTLES_MS = 15 * SECOND;
+/** A chat whose look failed is looked at again after a tick, then ever later, up to this. */
+const RETRY_MAX_MS = 10 * MINUTE;
 /** Handoff turns after which only a message brings another. */
 const MAX_FAILURES = 2;
 
@@ -42,18 +47,24 @@ const INITIAL = HandoffGuardState.parse({ phase: 'watching' });
 export interface HandoffGuardDeps {
   repos: Repositories;
   clock: Clock;
-  agents: Pick<AgentUseCases, 'pickUp' | 'takePickup' | 'restorePickup'>;
+  agents: Pick<AgentUseCases, 'pickUp' | 'takePickup' | 'restorePickup' | 'reopenChat'>;
   supervisor: {
-    /** Sends a message past this guard. */
-    deliver: (agentId: AgentId, input: InternalMessageInput) => Promise<void>;
-    interrupt: (agentId: AgentId) => Promise<void>;
+    /** Sends a message past this guard. `notify`: a failed start leaves a notice in the chat. */
+    deliver: (agentId: AgentId, input: InternalMessageInput, notify: boolean) => Promise<void>;
+    /** Stops the turn; not the owner's Stop, which comes with `ownerStopped`. */
+    interruptTurn: (agentId: AgentId) => Promise<void>;
     /** The release of the agent's connected worker; null when it has none. */
     workerRelease: (agentId: AgentId) => string | null;
   };
+  /** Leaves a notice in the chat. */
+  notice: (agentId: AgentId, text: string) => Promise<unknown>;
+  /** The chat's handoffs failed and no message waits: its task stands still until the owner acts. */
+  onGaveUp: (agentId: AgentId, reason: string) => Promise<void>;
   logger: Logger;
   /** Tests shorten these. */
   tickMs?: number;
   promptWaitMs?: number;
+  sizeSettlesMs?: number;
 }
 
 /** One look at a chat: what is stored about it, as read together. */
@@ -84,6 +95,8 @@ export class HandoffGuard {
   readonly #d: HandoffGuardDeps;
   /** One agent's looks run one after another. */
   readonly #queues = new Map<AgentId, Promise<void>>();
+  /** Chats whose last looks failed: how many in a row, and when the next is due. */
+  readonly #failed = new Map<AgentId, { times: number; retryAt: number }>();
   #timer: NodeJS.Timeout | null = null;
   #tick: Promise<void> | null = null;
   #closed = false;
@@ -108,6 +121,21 @@ export class HandoffGuard {
   /** Whether the session's handoff is one this guard asked for (`LIMIT_HANDOFF_NOTE`). */
   async requested(agentId: AgentId): Promise<boolean> {
     return (await this.#d.repos.handoffGuards.find(agentId))?.state.phase === 'requested';
+  }
+
+  /**
+   * The owner stopped the agent's turn: no handoff follows it, which would go on with the work.
+   * The next message brings the handoff.
+   */
+  ownerStopped(agentId: AgentId): void {
+    void this.#enqueue(agentId, async () => {
+      const { repos } = this.#d;
+      const agent = await repos.agents.findById(agentId);
+      if (!agent || agent.turnStartedAt === null || !this.#isLarge(agent, null)) return;
+      const state = structuredClone((await repos.handoffGuards.find(agentId))?.state ?? INITIAL);
+      state.stoppedTurn = agent.turnStartedAt;
+      await repos.handoffGuards.save({ agentId, settled: false, state });
+    });
   }
 
   /**
@@ -156,7 +184,10 @@ export class HandoffGuard {
       if (this.#isLarge(agent, settings.remindBusyAboveTokens)) ids.add(agent.id);
     }
     // Not awaited: one chat whose worker takes long to start holds up no other.
-    for (const id of ids) if (!this.#queues.has(id)) void this.#look(id);
+    const now = Date.now();
+    for (const id of ids) {
+      if (!this.#queues.has(id) && (this.#failed.get(id)?.retryAt ?? 0) <= now) void this.#look(id);
+    }
   }
 
   /** Large enough to follow: a turn that ends while no host runs must be known to have run. */
@@ -167,11 +198,22 @@ export class HandoffGuard {
   }
 
   #look(agentId: AgentId): Promise<void> {
+    return this.#enqueue(agentId, async () => {
+      if (this.#closed) return;
+      await this.#evaluate(agentId);
+      this.#failed.delete(agentId);
+    });
+  }
+
+  #enqueue(agentId: AgentId, work: () => Promise<void>): Promise<void> {
     const run = (this.#queues.get(agentId) ?? Promise.resolve())
-      .then(() => (this.#closed ? undefined : this.#evaluate(agentId)))
+      .then(work)
       .catch((err: unknown) => {
-        // Kept as it was: the next tick tries again.
-        this.#d.logger.warn({ err, agentId }, 'following up a large context failed');
+        // Kept as it was: a later tick tries again.
+        const times = (this.#failed.get(agentId)?.times ?? 0) + 1;
+        const wait = Math.min((this.#d.tickMs ?? TICK_MS) * 2 ** times, RETRY_MAX_MS);
+        this.#failed.set(agentId, { times, retryAt: Date.now() + wait });
+        this.#d.logger.warn({ err, agentId, times }, 'following up a large context failed');
       });
     this.#queues.set(agentId, run);
     void run.then(() => {
@@ -227,7 +269,9 @@ export class HandoffGuard {
     const { agent, task, state, held, now } = view;
     const settings = await this.#d.repos.settings.get();
     if (!this.#isLarge(agent, settings.remindBusyAboveTokens) || agent.context === null) {
-      if (held.length === 0) await this.#d.repos.handoffGuards.remove(agent.id);
+      // Held while the row still had the size of a conversation it left behind.
+      if (held.length > 0) await this.#returnHeld(view);
+      else await this.#d.repos.handoffGuards.remove(agent.id);
       return;
     }
     // Handing off or done already.
@@ -246,6 +290,10 @@ export class HandoffGuard {
       } else if (since(state.interruptedAt, now) > INTERRUPT_AGAIN_MS) {
         await this.#interrupt(view);
       }
+      return;
+    }
+    if (since(agent.turnStartedAt, now) < (this.#d.sizeSettlesMs ?? SIZE_SETTLES_MS)) {
+      await this.#save(view, false);
       return;
     }
     const { usedTokens } = agent.context;
@@ -335,7 +383,7 @@ export class HandoffGuard {
       { agentId: agent.id, context: agent.context, prompts: state.prompts.length },
       'interrupting a turn for its handoff',
     );
-    await this.#d.supervisor.interrupt(agent.id);
+    await this.#d.supervisor.interruptTurn(agent.id);
   }
 
   /** When the session called the `handoff` tool since `from`; null when it did not. */
@@ -370,7 +418,7 @@ export class HandoffGuard {
     }
     const called = await this.#handoffCall(agent, agent.turnStartedAt);
     if (task?.lifecycle === 'open' && called !== null && state.failures === 0) {
-      if (since(called, now) < SUCCESSOR_MS) await this.#save(view, false);
+      if (sinceCall(agent, called, now) < SUCCESSOR_MS) await this.#save(view, false);
       else await this.#handoffFailed(view, 'no session continued the task');
       return;
     }
@@ -380,7 +428,12 @@ export class HandoffGuard {
       else await this.#save(view, true);
       return;
     }
-    if (held.length === 0 && (agent.status === 'error' || state.failures >= MAX_FAILURES)) {
+    const stopped = state.stoppedTurn !== null && state.stoppedTurn === agent.turnStartedAt;
+    if (
+      held.length === 0 &&
+      (agent.status === 'error' || stopped || state.failures >= MAX_FAILURES)
+    ) {
+      state.phase = 'watching';
       await this.#save(view, true);
       return;
     }
@@ -420,9 +473,15 @@ export class HandoffGuard {
       if (stuck) state.promptSince ??= new Date(now).toISOString() as Timestamp;
       else state.promptSince = null;
       if (stuck && since(state.promptSince, now) >= (this.#d.promptWaitMs ?? PROMPT_WAIT_MS)) {
-        await this.#d.supervisor.interrupt(agent.id);
+        await this.#d.supervisor.interruptTurn(agent.id);
       }
       await this.#save(view, false);
+      return;
+    }
+    if (task !== null && task.lifecycle !== 'open') {
+      // It closed its task instead.
+      state.phase = 'watching';
+      await this.#afterTurn(view);
       return;
     }
     if (!ran || agent.handoff === null) {
@@ -442,7 +501,7 @@ export class HandoffGuard {
       if (view.held.length > 0) await this.#moveOn(view);
       else await this.#save(view, true);
     } else if (called !== null) {
-      if (since(called, now) < SUCCESSOR_MS) await this.#save(view, false);
+      if (sinceCall(agent, called, now) < SUCCESSOR_MS) await this.#save(view, false);
       else await this.#handoffFailed(view, 'no session continued the task');
     } else if (since(agent.updatedAt, now) < TURN_SETTLES_MS) {
       await this.#save(view, false);
@@ -452,25 +511,33 @@ export class HandoffGuard {
   }
 
   /**
-   * The one place where it is known that a chat at its limit has no handoff. Its held messages
-   * go to the chat itself.
+   * The one place where it is known that a chat at its limit has no handoff. Held messages go on
+   * in a chat picked up from this one. Without any, the handoff is asked for once more, unless
+   * the owner stopped it.
    */
   async #handoffFailed(view: View, reason: string): Promise<void> {
     const { agent, state } = view;
     this.#d.logger.warn({ agentId: agent.id, reason }, 'the handoff at the context limit failed');
-    state.failures = view.held.some((m) => m.source === 'user') ? 1 : state.failures + 1;
+    state.failures += 1;
     state.handoffBefore = agent.handoff?.turnStartedAt ?? null;
-    await this.#returnHeld(view);
+    state.phase = 'watching';
+    if (view.held.length > 0) {
+      await this.#moveOn(view);
+      return;
+    }
+    const gaveUp = state.failures >= MAX_FAILURES;
+    await this.#save(view, gaveUp);
+    if (gaveUp) await this.#d.onGaveUp(agent.id, reason);
   }
 
   // Held messages
 
-  /** Gives the held messages to the chat itself, over the limit or not. */
+  /** Gives the held messages to the chat itself, whose context is small after all. */
   async #returnHeld(view: View): Promise<void> {
     const { agent, state } = view;
     state.phase = 'returning';
     await this.#save(view, false);
-    await this.#deliverHeld(agent.id, (input) => this.#d.supervisor.deliver(agent.id, input));
+    await this.#deliverHeld(agent.id, (input) => this.#deliver(agent.id, agent.id, input));
     state.phase = 'watching';
     state.prompts = [];
     await this.#save(view, true);
@@ -478,28 +545,31 @@ export class HandoffGuard {
 
   /** The chat closed: the held messages go to the one its task went on in. */
   async #afterClose(view: View): Promise<void> {
-    const { agent, held } = view;
+    const { agent, held, now } = view;
     const { repos } = this.#d;
     if (held.length === 0) {
       await repos.handoffGuards.remove(agent.id);
       return;
     }
-    const next =
-      agent.taskId === null
-        ? undefined
-        : continuationOf(await repos.agents.listByTasks([agent.taskId]), agent.id);
-    if (!next || next.id === agent.id) {
+    const sessions = agent.taskId === null ? [] : await repos.agents.listByTasks([agent.taskId]);
+    let next = continuationOf(sessions, agent.id);
+    if (next && next.closedAt === null && next.turnStartedAt === null && next.status === 'idle') {
+      // Its task packet comes first.
+      if (since(next.createdAt, now) < SUCCESSOR_MS) return;
+      // It never started: the owner may have started another.
+      next = sessions.findLast((s) => s.closedAt === null && s.turnStartedAt !== null);
+    }
+    if (!next || next.id === agent.id || next.closedAt !== null) {
       await this.#moveOn(view);
       return;
     }
+    const to = next.id;
     if (overHandoffLimit(next)) {
       await repos.handoffGuards.moveHeld(agent.id, next.id);
       void this.#look(next.id);
       return;
     }
-    // Its task packet comes first.
-    if (next.turnStartedAt === null && next.status === 'idle') return;
-    await this.#deliverHeld(agent.id, (input) => this.#d.supervisor.deliver(next.id, input));
+    await this.#deliverHeld(agent.id, (input) => this.#deliver(agent.id, to, input));
     await repos.handoffGuards.remove(agent.id);
   }
 
@@ -520,22 +590,30 @@ export class HandoffGuard {
     state.interruptedTurn = agent.turnStartedAt;
     state.interruptedAt = new Date(now).toISOString() as Timestamp;
     await this.#save(view, true);
-    await this.#d.supervisor.interrupt(agent.id);
+    await this.#d.supervisor.interruptTurn(agent.id);
   }
 
   /** Opens the chat picked up from this one, once, and gives it the held messages. */
   async #moveOn(view: View): Promise<void> {
     const { agent, state } = view;
-    const { agents, repos, supervisor, logger } = this.#d;
+    const { agents, repos, logger } = this.#d;
     if (state.successor === null) {
       // Stored before the chat exists, so a restart opens no second one.
       state.successor = newAgentId();
       await this.#save(view, false);
       logger.info({ agentId: agent.id, next: state.successor }, 'continuing a chat in a new one');
     }
-    const next = state.successor as AgentId;
-    let chat = await repos.agents.findById(next);
-    if (!chat) ({ agent: chat } = await agents.pickUp(agent.id, { agentId: next }));
+    const opened = state.successor as AgentId;
+    let chat = await repos.agents.findById(opened);
+    if (!chat) ({ agent: chat } = await agents.pickUp(agent.id, { agentId: opened }));
+    if (chat.closedAt !== null) {
+      // It handed off itself, or the owner closed it.
+      if (chat.taskId !== null) {
+        chat = continuationOf(await repos.agents.listByTasks([chat.taskId]), chat.id) ?? chat;
+      }
+      if (chat.closedAt !== null) chat = await agents.reopenChat(chat.id);
+    }
+    const next = chat.id;
     if (overHandoffLimit(chat)) {
       // It is full as well: the messages wait there, for the chat that continues it.
       await repos.handoffGuards.moveHeld(agent.id, next);
@@ -544,13 +622,18 @@ export class HandoffGuard {
       return;
     }
     await this.#deliverHeld(agent.id, async (input) => {
+      // Taken before a crash, for a message that may not have gone out.
+      if (state.pickup !== null) await agents.restorePickup(next, state.pickup);
       const taken = await agents.takePickup(next);
+      state.pickup = taken?.stored ?? null;
+      if (taken) await this.#save(view, false);
       try {
-        await supervisor.deliver(next, { ...input, ...(taken && { pickup: taken.pickup }) });
+        await this.#deliver(agent.id, next, { ...input, ...(taken && { pickup: taken.pickup }) });
       } catch (err) {
         if (taken) await agents.restorePickup(next, taken.stored);
         throw err;
       }
+      state.pickup = null;
     });
     await this.#save(view, true);
   }
@@ -564,9 +647,24 @@ export class HandoffGuard {
     for (;;) {
       const [next] = await handoffGuards.listHeld(agentId);
       if (!next) return;
-      await deliver(next);
+      try {
+        await deliver(next);
+      } catch (err) {
+        if (!(err instanceof LinkError) || err.code !== 'validation_failed') throw err;
+        // Refused for good: the owner gets its text back, and the ones behind it go on.
+        this.#d.logger.error({ err, agentId, messageId: next.messageId }, 'message refused');
+        await this.#d.notice(
+          agentId,
+          `A message could not be delivered (${err.message}). It was:\n\n${next.text}`,
+        );
+      }
       await handoffGuards.release(next.messageId);
     }
+  }
+
+  /** `from`: the chat being looked at. A start that keeps failing leaves one notice. */
+  #deliver(from: AgentId, to: AgentId, input: InternalMessageInput): Promise<void> {
+    return this.#d.supervisor.deliver(to, input, !this.#failed.has(from));
   }
 
   // Storage and sending
@@ -591,7 +689,7 @@ export class HandoffGuard {
       const latest = await this.#d.repos.agents.findById(agent.id);
       if (!latest || !IN_TURN.includes(latest.status)) return;
     }
-    await this.#d.supervisor.deliver(agent.id, {
+    await this.#deliver(agent.id, agent.id, {
       messageId,
       text,
       attachments: [],
@@ -600,6 +698,10 @@ export class HandoffGuard {
     });
   }
 }
+
+/** Since the `handoff` call or the end of its turn, whichever is later. */
+const sinceCall = (agent: Agent, called: Timestamp, now: number): number =>
+  Math.min(since(called, now), since(agent.updatedAt, now));
 
 const since = (at: Timestamp | null, now: number): number =>
   at === null ? Infinity : now - Date.parse(at);

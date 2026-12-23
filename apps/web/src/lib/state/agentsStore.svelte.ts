@@ -851,7 +851,8 @@ export class AgentsStore {
       this.#setOutgoing(agentId, message.id, 'sent');
       const agent = this.agents.get(agentId);
       const waits = this.outbox.get(agentId)?.some((m) => m.id === message.id) === true;
-      if (waits && agent && goesOnElsewhere(agent)) {
+      // A handoff request stays with its chat, which may already have one.
+      if (waits && agent && goesOnElsewhere(agent) && message.handoff !== true) {
         // Its entry may take a whole handoff turn: until then a reload still shows it.
         this.#store(agentId, { ...message, state: 'sent' });
         this.#findMoved();

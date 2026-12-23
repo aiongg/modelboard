@@ -502,6 +502,23 @@ export class TaskSessions {
     }
   }
 
+  /** An agent at its context limit wrote no handoff, and nothing waits for its task to go on. */
+  async handoffGaveUp(agentId: AgentId, reason: string): Promise<void> {
+    const agent = await this.#d.repos.agents.findById(agentId);
+    const task = agent?.taskId ? await this.#d.repos.tasks.findById(agent.taskId) : undefined;
+    if (task?.lifecycle !== 'open') return;
+    await this.#stall(task, agentId, {
+      reason: 'error',
+      detail: `The chat is at its context limit and its handoff failed: ${reason}`,
+      resetsAt: null,
+    });
+    await this.#tellOwner(
+      task.id,
+      `- Session ${agentId} is at its context limit and its handoff failed (${reason}). Send it ` +
+        'a message: the task then goes on in a new chat.',
+    );
+  }
+
   /** Puts `line` first in the task's Needs you, keeping what is there. */
   async #tellOwner(taskId: TaskId, line: string): Promise<void> {
     const current = (await this.#d.repos.taskCatchups.find(taskId))?.text.trim() ?? '';

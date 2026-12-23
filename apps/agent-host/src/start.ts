@@ -104,7 +104,7 @@ export interface StartAgentHostOptions {
   /** The model runtime; the Claude Agent SDK unless given (tests pass a fake). */
   runtime?: AgentRuntime;
   /** Tests shorten the times of the handoff guard and of the context readings. */
-  handoffGuard?: Pick<HandoffGuardDeps, 'tickMs' | 'promptWaitMs'>;
+  handoffGuard?: Pick<HandoffGuardDeps, 'tickMs' | 'promptWaitMs' | 'sizeSettlesMs'>;
   contextSampleMs?: number;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
   outboxRefreshMs?: number;
@@ -276,7 +276,7 @@ export const startAgentHost = async (
     logger,
   };
   // Starts sessions through the supervisor, which is set up below.
-  const taskRuntime = new TaskSessions({
+  const taskRuntime: TaskSessions = new TaskSessions({
     repos,
     tasks: useCases.tasks,
     items: useCases.items,
@@ -395,14 +395,19 @@ export const startAgentHost = async (
     logger,
     beforeStart,
     holdMessage: (agentId, input) => guard.hold(agentId, input),
+    onOwnerStop: (agentId) => {
+      guard.ownerStopped(agentId);
+    },
     beforeTurn: (agentId) => autoAccount.beforeTurn(agentId),
     onTurnLimit: (agentId, resetsAt, ranOn) => autoAccount.onTurnLimit(agentId, resetsAt, ranOn),
   });
-  const guard = new HandoffGuard({
+  const guard: HandoffGuard = new HandoffGuard({
     repos,
     clock: systemClock,
     agents: useCases.agents,
     supervisor,
+    notice: (agentId, text) => records.notice(agentId, text),
+    onGaveUp: (agentId, reason) => taskRuntime.handoffGaveUp(agentId, reason),
     logger,
     ...options.handoffGuard,
   });

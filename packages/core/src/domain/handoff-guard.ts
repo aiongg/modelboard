@@ -1,4 +1,4 @@
-import { MessageId, Timestamp } from '@modelboard/shared';
+import { MessageId, PickupSnapshot, Timestamp } from '@modelboard/shared';
 import type { AgentId, InternalMessageInput } from '@modelboard/shared';
 import { z } from 'zod';
 
@@ -25,6 +25,8 @@ export const HandoffGuardState = z.object({
   toldTurn: Timestamp.nullable().default(null),
   interruptedTurn: Timestamp.nullable().default(null),
   interruptedAt: Timestamp.nullable().default(null),
+  /** The turn the owner stopped, which no handoff follows. */
+  stoppedTurn: Timestamp.nullable().default(null),
   /** Since when a prompt has kept the chat from its handoff, and its context then. */
   promptSince: Timestamp.nullable().default(null),
   promptTokens: z.number().default(0),
@@ -42,6 +44,8 @@ export const HandoffGuardState = z.object({
     .default(null),
   /** The chat that goes on for a chat picked up from; its id is stored before it exists. */
   successor: z.string().nullable().default(null),
+  /** The successor's pickup while it goes out with a message. */
+  pickup: PickupSnapshot.nullable().default(null),
 });
 export type HandoffGuardState = z.infer<typeof HandoffGuardState>;
 

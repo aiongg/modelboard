@@ -147,7 +147,8 @@ export class ContextSampler {
   async #sampleOne(agent: Agent, configDirs: () => Promise<string[]>): Promise<void> {
     const { repos } = this.#d;
     const sessionId = agent.claudeSessionId;
-    if (sessionId === null) return;
+    // With a fresh start the file is that of the conversation the chat leaves.
+    if (sessionId === null || agent.freshStart !== null) return;
     let sampled = this.#sampled.get(agent.id);
     if (sampled?.sessionId !== sessionId) {
       const path = await this.#fileOf(agent, sessionId, await configDirs());
@@ -165,7 +166,8 @@ export class ContextSampler {
       sampled.used = await sessionFileContext(sampled.path);
       sampled.size = size;
     }
-    const { used } = sampled;
+    // A new conversation without a request yet: a size in the row is the earlier one's.
+    const used = sampled.used ?? (agent.context === null ? null : 0);
     if (used === null) return;
     sampled.stored = used;
     // Also when the file did not grow: the worker may have written back the size it read before.

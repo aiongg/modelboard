@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { newAgentId, newMessageId, newTaskId } from '@modelboard/shared';
-import type { Agent, AgentId, MessageId, ProjectId, TaskId } from '@modelboard/shared';
+import type { Agent, AgentId, MessageId, ProjectId, TaskId, Timestamp } from '@modelboard/shared';
 import { afterEach, expect, it } from 'vitest';
 import type { FakeSession } from '../../agent-host/test/fakes.ts';
 import { transcriptPath } from '../../agent-host/src/sessions/transcripts.ts';
@@ -26,7 +26,10 @@ afterEach(async () => {
 const start = async (): Promise<TwoBoards> => {
   boards = await startTwoBoards({
     outboxRefreshMs: 50,
-    host: { handoffGuard: { tickMs: 25, promptWaitMs: PROMPT_WAIT_MS }, contextSampleMs: 25 },
+    host: {
+      handoffGuard: { tickMs: 25, promptWaitMs: PROMPT_WAIT_MS, sizeSettlesMs: 0 },
+      contextSampleMs: 25,
+    },
   });
   return boards;
 };
@@ -233,7 +236,7 @@ it('leaves a stopped chat over the limit alone until its next message, which ope
   expect(chats.map((c) => c.parentAgentId).sort()).toEqual([agentId, null].sort());
 });
 
-it('gives the held message to the chat itself when the handoff turn fails', async () => {
+it('takes the held message on in a new chat when the handoff turn fails', async () => {
   const { hub, newChat } = await start();
   const { agentId } = await newChat(hub);
   const session = await working(hub, agentId, 'go');
@@ -245,7 +248,45 @@ it('gives the held message to the chat itself when the handoff turn fails', asyn
   await send(hub, agentId, 'do not lose me');
   await until('the handoff request', () => got(session, LIMIT) === 1);
   session.endTurn(true);
-  await until('the message', () => got(session, 'do not lose me') === 1);
+  const next = await sessionWith(hub, 'do not lose me');
+  expect(next).not.toBe(session);
+  expect(got(session, 'do not lose me')).toBe(0);
+});
+
+it('asks for no handoff after a turn the owner stopped, until the next message', async () => {
+  const { hub } = await start();
+  const { agentId } = await newTask(hub);
+  const session = await sessionWith(hub, 'Long work');
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  await grow(hub, agentId, session, 520_000);
+  await until('the order to hand off', () => got(session, 'call the handoff tool now') === 1);
+  await hub.call('POST', `/api/agents/${agentId}/interrupt`, {}, 202);
+  await statusIs(hub, agentId, 'idle');
+  await quiet();
+  expect(got(session, LIMIT)).toBe(0);
+  await send(hub, agentId, 'do this instead');
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+});
+
+it('leaves the first turn of a new conversation alone, whatever the size of the one before', async () => {
+  const { hub, newChat } = await start();
+  const { agentId } = await newChat(hub);
+  const session = await working(hub, agentId, 'go');
+  session.endTurn();
+  await statusIs(hub, agentId, 'idle');
+  await hub.repos.agents.updateContext(agentId, { usedTokens: 700_000, maxTokens: 1_000_000 });
+  await hub.repos.agents.setFreshStart(
+    agentId,
+    { from: null, handOff: false },
+    new Date().toISOString() as Timestamp,
+  );
+  await send(hub, agentId, 'continue');
+  const next = await sessionWith(hub, 'continue');
+  next.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  await quiet();
+  expect(next.interrupted).toBe(0);
+  expect(got(next, 'Automatic message')).toBe(0);
 });
 
 it('covers an agent on a linked machine, from sizes its host reads during the turn', async () => {

@@ -1600,7 +1600,9 @@ export class SessionManager {
       case 'session':
         if (marker.sessionId === output.sessionId) return;
         marker.sessionId = output.sessionId;
-        records.updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId })).catch(fail);
+        records
+          .updateRuntime(agentId, () => ({ claudeSessionId: output.sessionId, context: null }))
+          .catch(fail);
         // The new conversation exists: the chat resumes it from now on.
         if (marker.freshStart !== null) {
           records.clearFreshStart(agentId, marker.freshStart).catch(fail);

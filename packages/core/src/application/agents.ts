@@ -547,7 +547,7 @@ export const makeAgentUseCases = ({
       if (agent.closedAt === null) return agent;
       if (agent.taskId !== null && overHandoffLimit(agent)) {
         const next = continuationOf(await repos.agents.listByTasks([agent.taskId]), id);
-        if (next && next.id !== id) return agent;
+        if (next?.closedAt === null) return agent;
       }
       return setClosed(id, false);
     },
