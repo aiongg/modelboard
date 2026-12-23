@@ -79,7 +79,9 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
           created_at: at,
         })),
       )
-      .onConflict((oc) => oc.column('id').doNothing())
+      .onConflict((oc) =>
+        oc.column('id').doUpdateSet((eb) => ({ position: eb.ref('excluded.position') })),
+      )
       .execute();
   }
 

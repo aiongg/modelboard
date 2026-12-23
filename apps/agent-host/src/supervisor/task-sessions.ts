@@ -384,6 +384,10 @@ export class TaskSessions {
     const found = await this.#taskOf(agentId);
     if (!found) return;
     const { agent, task } = found;
+    const ofTurn = signal.kind === 'turn_started' || signal.kind === 'turn_ended';
+    // Background jobs still wake a session that another continued; its turns say nothing about
+    // the task.
+    if (ofTurn && (await this.#continued(agent))) return;
     switch (signal.kind) {
       case 'turn_started':
         this.#lastOutput.set(agentId, Date.parse(this.#d.clock.now()));
@@ -418,6 +422,12 @@ export class TaskSessions {
         );
         return;
     }
+  }
+
+  async #continued(agent: Agent): Promise<boolean> {
+    if (agent.closedAt === null || agent.taskId === null) return false;
+    const sessions = await this.#d.repos.agents.listByTasks([agent.taskId]);
+    return sessions.some((s) => s.parentAgentId === agent.id);
   }
 
   async #turnEnded(agent: Agent, task: Task, signal: TurnEnded): Promise<void> {

@@ -400,6 +400,21 @@ it('stalls the task when the new session fails the same way before it finished a
   });
   await quiet();
   expect(await hub.repos.agents.listByTasks([taskId])).toHaveLength(2);
+  // A job wakes the full session once more: the task stays stalled.
+  session.emit({ type: 'busy', busy: true });
+  failTooLong(session);
+  await quiet();
+  expect((await hub.repos.tasks.findById(taskId))?.stall?.detail).toBe('Prompt is too long');
+});
+
+it('goes on in a new session when the failure ends the session without a turn result', async () => {
+  const { hub } = await start();
+  const { taskId, session } = await taskAt(hub, 'the last straw');
+  session.hooks.onEnd(new Error('Claude Code returned an error result: Prompt is too long'));
+  const next = await sessionWith(hub, FULL);
+  expect(next.sent.join('\n').split('the last straw')).toHaveLength(2);
+  await quiet();
+  expect((await hub.repos.tasks.findById(taskId))?.stall).toBeNull();
 });
 
 it.each(['fails', 'ends without a handoff'])(
@@ -461,13 +476,13 @@ it('continues a full chat of a linked machine at its next message', async () => 
   const session = await working(hub, agentId, 'go', machine);
   session.endTurn();
   await statusIs(hub, agentId, 'idle');
-  await send(hub, agentId, 'not finished');
-  await until('the message', () => got(session, 'not finished') === 1);
+  await send(hub, agentId, 'left behind');
+  await until('the message', () => got(session, 'left behind') === 1);
   failTooLong(session);
   await statusIs(hub, agentId, 'error');
   await send(hub, agentId, 'next one');
   const next = await sessionWith(machine, 'next one');
   expect(next).not.toBe(session);
   expect(got(next, FULL)).toBe(1);
-  expect(next.sent.join('\n').split('not finished')).toHaveLength(2);
+  expect(next.sent.join('\n').split('left behind')).toHaveLength(2);
 });

@@ -183,6 +183,7 @@ export class HandoffGuard {
       if (await this.#ranOutAtOnce(agent)) return;
       if (tooLong) {
         state.ranOut = true;
+        state.fullTurn = agent.turnStartedAt;
         await repos.handoffGuards.save({ agentId, settled: false, state });
       }
       goesOn = true;
@@ -198,6 +199,7 @@ export class HandoffGuard {
       const state = structuredClone((await repos.handoffGuards.find(agentId))?.state ?? INITIAL);
       if (!agent || state.successor !== null || agent.closedAt !== null) return;
       state.ranOut = true;
+      state.fullTurn = agent.turnStartedAt;
       await repos.handoffGuards.save({ agentId, settled: false, state });
     });
   }
@@ -228,9 +230,9 @@ export class HandoffGuard {
     if (!agent) return false;
     if (!overHandoffLimit(agent) && (await repos.handoffGuards.listHeld(agentId)).length === 0) {
       const row = await repos.handoffGuards.find(agentId);
-      if (row?.state.ranOut !== true || agent.freshStart !== null) return false;
-      if (!(await this.#tail(agentId)).full) {
-        // Rewound or cleared since: the chat goes on by itself.
+      if (row?.state.ranOut !== true) return false;
+      if (agent.freshStart !== null || !(await this.#tail(agent, row.state)).full) {
+        // Rewound, cleared or moved to a new conversation since: the chat goes on by itself.
         await repos.handoffGuards.remove(agentId);
         return false;
       }
@@ -497,12 +499,13 @@ export class HandoffGuard {
     const { agent, task, state, held, now } = view;
     const over = overHandoffLimit(agent);
     const mayBeFull = state.ranOut || (over && (agent.status === 'error' || held.length > 0));
-    if (mayBeFull && agent.freshStart === null) {
+    // An open task went on from the failure (`goesOn`), whatever became of the chat since.
+    if (mayBeFull && (agent.freshStart === null || task?.lifecycle === 'open')) {
       if (since(agent.updatedAt, now) < this.#turnSettlesMs) {
         await this.#save(view, false);
         return;
       }
-      const tail = await this.#tail(agent.id);
+      const tail = await this.#tail(agent, state);
       if (tail.full) {
         await this.#afterRunningOut(view, tail);
         return;
@@ -525,8 +528,10 @@ export class HandoffGuard {
       await this.#duringHandoff(view, false);
       return;
     }
+    const stopped = state.stoppedTurn !== null && state.stoppedTurn === agent.turnStartedAt;
+    const stays = stopped && held.length === 0;
     const called = await this.#handoffCall(agent, agent.turnStartedAt);
-    if (task?.lifecycle === 'open' && called !== null && state.failures === 0) {
+    if (task?.lifecycle === 'open' && called !== null && state.failures === 0 && !stays) {
       if (sinceCall(agent, called, now) < SUCCESSOR_MS) await this.#save(view, false);
       else await this.#notContinued(view);
       return;
@@ -537,7 +542,6 @@ export class HandoffGuard {
       else await this.#save(view, true);
       return;
     }
-    const stopped = state.stoppedTurn !== null && state.stoppedTurn === agent.turnStartedAt;
     if (
       held.length === 0 &&
       (agent.status === 'error' || stopped || state.failures >= MAX_FAILURES)
@@ -610,7 +614,9 @@ export class HandoffGuard {
       if (view.held.length > 0) await this.#moveOn(view);
       else await this.#save(view, true);
     } else if (called !== null) {
-      if (sinceCall(agent, called, now) < SUCCESSOR_MS) await this.#save(view, false);
+      // A turn that failed after the call starts no session.
+      if (!state.ranOut && sinceCall(agent, called, now) < SUCCESSOR_MS)
+        await this.#save(view, false);
       else await this.#notContinued(view);
     } else if (since(agent.updatedAt, now) < this.#turnSettlesMs) {
       await this.#save(view, false);
@@ -621,9 +627,19 @@ export class HandoffGuard {
 
   /** The session wrote its handoff, but no session was started from it. */
   async #notContinued(view: View): Promise<void> {
-    this.#d.logger.warn({ agentId: view.agent.id }, 'no session continued a handoff');
-    view.state.phase = 'watching';
-    await this.#goOn(view, []);
+    const { agent, state, held } = view;
+    this.#d.logger.warn({ agentId: agent.id }, 'no session continued a handoff');
+    state.phase = 'watching';
+    if (
+      held.length === 0 &&
+      state.stoppedTurn !== null &&
+      state.stoppedTurn === agent.turnStartedAt
+    ) {
+      await this.#save(view, true);
+      return;
+    }
+    const tail = await this.#tail(agent, state);
+    await this.#goOn(view, tail.full ? tail.undone : []);
   }
 
   /** The chat is full: no turn of it can succeed, its handoff turn included. */
@@ -654,7 +670,7 @@ export class HandoffGuard {
     const stopped = state.stoppedTurn !== null && state.stoppedTurn === agent.turnStartedAt;
     const again = await this.#ranOutAtOnce(agent);
     if (view.held.length > 0 || (view.task?.lifecycle === 'open' && !stopped && !again)) {
-      const tail = await this.#tail(agent.id);
+      const tail = await this.#tail(agent, state);
       state.ranOut = true;
       await this.#goOn(view, tail.full && !again ? tail.undone : []);
       return;
@@ -670,8 +686,8 @@ export class HandoffGuard {
     return this.#d.turnSettlesMs ?? TURN_SETTLES_MS;
   }
 
-  async #tail(agentId: AgentId): Promise<Tail> {
-    const entries = await this.#d.transcripts.listRecent(agentId, UNDONE_SCAN, [
+  async #tail(agent: Agent, state: HandoffGuardState): Promise<Tail> {
+    const entries = await this.#d.transcripts.listRecent(agent.id, UNDONE_SCAN, [
       'user_message',
       'turn_result',
     ]);
@@ -679,8 +695,14 @@ export class HandoffGuard {
       e.kind === 'turn_result' && e.isError && PROMPT_TOO_LONG_TEXT.test(e.error ?? '');
     const last = entries.findLast((e) => e.kind === 'turn_result');
     const from = entries.findLastIndex((e) => e.kind === 'turn_result' && !failed(e));
+    // A session that ended with the error leaves no turn result.
+    const { fullTurn } = state;
+    const known =
+      fullTurn !== null &&
+      fullTurn === agent.turnStartedAt &&
+      !agent.rewinds.some((r) => r.at > fullTurn);
     return {
-      full: last !== undefined && failed(last),
+      full: known || (last !== undefined && failed(last)),
       undone: entries.slice(from + 1).filter((e) => e.kind === 'user_message'),
     };
   }
@@ -743,7 +765,7 @@ export class HandoffGuard {
     const held = new Set<string>(
       (await repos.handoffGuards.listHeld(agent.id)).map((m) => m.messageId),
     );
-    const { undone } = await this.#tail(agent.id);
+    const { undone } = await this.#tail(agent, state);
     const resent = new Set(undone.map((m) => m.id).filter((id) => held.has(resentId(id))));
     const next = (await agents.pickUp(agent.id, { agentId }, { resent })).agent;
     // A machine's chat is shown from the machine's own rows, which the hub does not write.
