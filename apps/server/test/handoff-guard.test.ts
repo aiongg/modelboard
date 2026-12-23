@@ -1,0 +1,276 @@
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { newAgentId, newMessageId, newTaskId } from '@modelboard/shared';
+import type { Agent, AgentId, MessageId, ProjectId, TaskId } from '@modelboard/shared';
+import { afterEach, expect, it } from 'vitest';
+import type { FakeSession } from '../../agent-host/test/fakes.ts';
+import { transcriptPath } from '../../agent-host/src/sessions/transcripts.ts';
+import { startTwoBoards, until } from './two-boards.ts';
+import type { Board, TwoBoards } from './two-boards.ts';
+
+/**
+ * The hub's handoff guard over whole instances: sizes are read from session files, as for any
+ * worker release, and the workers here do not remind their agent themselves.
+ */
+
+const PROMPT_WAIT_MS = 1_500;
+/** Long enough for several ticks of the guard. */
+const QUIET_MS = 500;
+
+let boards: TwoBoards | null = null;
+afterEach(async () => {
+  await boards?.close();
+  boards = null;
+});
+
+const start = async (): Promise<TwoBoards> => {
+  boards = await startTwoBoards({
+    outboxRefreshMs: 50,
+    host: { handoffGuard: { tickMs: 25, promptWaitMs: PROMPT_WAIT_MS }, contextSampleMs: 25 },
+  });
+  return boards;
+};
+
+const quiet = () => new Promise((resolve) => setTimeout(resolve, QUIET_MS));
+
+const send = async (board: Board, agentId: AgentId, text: string): Promise<MessageId> => {
+  const messageId = newMessageId();
+  await board.call(
+    'POST',
+    `/api/agents/${agentId}/messages`,
+    { messageId, text, attachments: [] },
+    202,
+  );
+  return messageId;
+};
+
+const got = (session: FakeSession, part: string): number =>
+  session.sent.filter((text) => text.includes(part)).length;
+
+const sessionWith = (board: Board, part: string): Promise<FakeSession> =>
+  until(`a session to get "${part}"`, () => board.runtime.sessions.find((s) => got(s, part) > 0));
+
+/** The model's next request in the session reads `tokens`, as its session file tells. */
+const grow = async (board: Board, id: AgentId, session: FakeSession, tokens: number) => {
+  session.context.usedTokens = tokens;
+  const agent = await until('the agent to have a session', async () => {
+    const found = await board.repos.agents.findById(id);
+    return found?.claudeSessionId ? found : undefined;
+  });
+  const project = await board.repos.projects.findById(agent.projectId);
+  const path = transcriptPath(
+    join(board.dir, 'claude'),
+    project?.path ?? '',
+    agent.claudeSessionId ?? '',
+  );
+  mkdirSync(dirname(path), { recursive: true });
+  const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: tokens };
+  appendFileSync(path, `${JSON.stringify({ type: 'assistant', message: { usage } })}\n`);
+};
+
+/** Sends the agent a message and starts its first turn in a window of 1M tokens. */
+const working = async (board: Board, id: AgentId, text: string, on = board) => {
+  await send(board, id, text);
+  const session = await sessionWith(on, text);
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  return session;
+};
+
+const statusIs = (board: Board, id: AgentId, status: Agent['status']) =>
+  until(`the agent to be ${status}`, async () => {
+    return (await board.repos.agents.findById(id))?.status === status;
+  });
+
+/** A task with a session at work on `text`. */
+const newTask = async (board: Board) => {
+  const { projectId } = (await boards?.newChat(board)) ?? { projectId: '' as ProjectId };
+  const taskId: TaskId = newTaskId();
+  await board.call(
+    'POST',
+    `/api/projects/${projectId}/tasks`,
+    { id: taskId, title: 'Long work' },
+    201,
+  );
+  const sessionId = newAgentId();
+  await board.call(
+    'POST',
+    `/api/tasks/${taskId}/sessions`,
+    { sessionId, messageId: newMessageId() },
+    201,
+  );
+  return { taskId, agentId: sessionId };
+};
+
+const callHandoff = async (session: FakeSession, summary: string) => {
+  const tool = session.spec.tools.find((t) => t.name === 'handoff');
+  const outcome = await tool?.handler({ summary, nextStep: 'Go on.', openQuestions: [] });
+  expect(outcome?.isError).not.toBe(true);
+};
+
+const LIMIT = 'reached its context limit, so this is its last turn';
+
+it('reminds an agent at work at the threshold and each step, once, also across a restart', async () => {
+  const { hub, newChat } = await start();
+  const { agentId } = await newChat(hub);
+  const session = await working(hub, agentId, 'go');
+  await grow(hub, agentId, session, 240_000);
+  await quiet();
+  expect(got(session, 'Automatic message')).toBe(0);
+  await grow(hub, agentId, session, 260_000);
+  await until('the reminder', () => got(session, 'about 260k tokens') === 1);
+  await hub.restartHostOnly();
+  await grow(hub, agentId, session, 280_000);
+  await quiet();
+  expect(got(session, 'Automatic message')).toBe(1);
+  await grow(hub, agentId, session, 305_000);
+  await until('the second reminder', () => got(session, 'about 305k tokens') === 1);
+
+  const marks = await hub.repos.marks.listByAgent(agentId);
+  const sources = marks.filter((m) => m.kind === 'user_message').map((m) => m.data['source']);
+  expect(sources).toEqual(['user', { agentId }, { agentId }]);
+});
+
+it('hands off a task’s session at the limit with a job running; held messages go to the next session', async () => {
+  const { hub } = await start();
+  const { taskId, agentId } = await newTask(hub);
+  const session = await sessionWith(hub, 'Long work');
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  session.emit({ type: 'task', taskId: 'job-1', running: true });
+  await grow(hub, agentId, session, 520_000);
+  await until('the order to hand off', () => got(session, 'call the handoff tool now') === 1);
+  await send(hub, agentId, 'first held');
+  await send(hub, agentId, 'second held');
+  session.endTurn();
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+  await hub.restartHostOnly();
+  await quiet();
+  expect(got(session, LIMIT)).toBe(1);
+
+  await callHandoff(session, 'Restart job-1.');
+  session.endTurn();
+  const next = await until('the next session', () =>
+    hub.runtime.sessions.find((s) => s !== session && got(s, 'Restart job-1.') > 0),
+  );
+  await until('the held messages', () => got(next, 'second held') === 1);
+  const texts = next.sent.join('\n');
+  expect(texts).toContain('the last session reached its context limit');
+  expect(texts.indexOf('first held')).toBeLessThan(texts.indexOf('second held'));
+  expect(got(next, 'first held')).toBe(1);
+  expect(got(session, 'held')).toBe(0);
+  const sessions = await hub.repos.agents.listByTasks([taskId]);
+  expect(sessions.map((s) => s.closedAt === null)).toEqual([false, true]);
+
+  // A late message to the closed session follows it, and does not bring it back.
+  await send(hub, agentId, 'late one');
+  await until('the late message', () => got(next, 'late one') === 1);
+  expect((await hub.repos.agents.findById(agentId))?.closedAt).not.toBeNull();
+});
+
+it('interrupts a turn that goes on past the limit, then asks for the handoff', async () => {
+  const { hub } = await start();
+  const { agentId } = await newTask(hub);
+  const session = await sessionWith(hub, 'Long work');
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  await grow(hub, agentId, session, 550_000);
+  await until('the order to hand off', () => got(session, 'call the handoff tool now') === 1);
+  expect(session.interrupted).toBe(0);
+  await grow(hub, agentId, session, 610_000);
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+  expect(session.interrupted).toBe(1);
+  // The handoff turn itself is left alone.
+  await grow(hub, agentId, session, 620_000);
+  await quiet();
+  expect(session.interrupted).toBe(1);
+});
+
+it('gives a waiting prompt its time, then puts it in the handoff request', async () => {
+  const { hub } = await start();
+  const { agentId } = await newTask(hub);
+  const session = await sessionWith(hub, 'Long work');
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  const answer = session.spec.canUseTool({
+    toolName: 'Bash',
+    input: { command: 'make release' },
+    title: 'Run make release',
+    reason: null,
+    toolUseId: null,
+    subagentId: null,
+    signal: new AbortController().signal,
+  });
+  await statusIs(hub, agentId, 'awaiting_permission');
+  await grow(hub, agentId, session, 510_000);
+  await quiet();
+  expect(session.interrupted).toBe(0);
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+  expect(got(session, 'make release')).toBe(1);
+  await expect(answer).resolves.toMatchObject({ behavior: 'deny' });
+});
+
+it('leaves a stopped chat over the limit alone until its next message, which opens a new chat', async () => {
+  const { hub, newChat } = await start();
+  const { agentId } = await newChat(hub);
+  const session = await working(hub, agentId, 'go');
+  session.endTurn();
+  await statusIs(hub, agentId, 'idle');
+  await hub.repos.agents.updateContext(agentId, { usedTokens: 979_000, maxTokens: 1_000_000 });
+  await quiet();
+  expect(session.sent).toHaveLength(1);
+
+  session.context.usedTokens = 980_000;
+  await send(hub, agentId, 'and now this');
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+  session.endTurn();
+  const next = await sessionWith(hub, 'and now this');
+  expect(next).not.toBe(session);
+  expect(got(next, 'picked_up_chat')).toBe(1);
+  await send(hub, agentId, 'one more');
+  await until('the next message', () => got(next, 'one more') === 1);
+  const chats = await hub.repos.agents.listChats(10);
+  expect(chats.map((c) => c.parentAgentId).sort()).toEqual([agentId, null].sort());
+});
+
+it('gives the held message to the chat itself when the handoff turn fails', async () => {
+  const { hub, newChat } = await start();
+  const { agentId } = await newChat(hub);
+  const session = await working(hub, agentId, 'go');
+  session.endTurn();
+  await statusIs(hub, agentId, 'idle');
+  // A small window: 160k of 200k tokens is over its limit.
+  await hub.repos.agents.updateContext(agentId, { usedTokens: 160_000, maxTokens: 200_000 });
+  session.context = { usedTokens: 160_000, maxTokens: 200_000 };
+  await send(hub, agentId, 'do not lose me');
+  await until('the handoff request', () => got(session, LIMIT) === 1);
+  session.endTurn(true);
+  await until('the message', () => got(session, 'do not lose me') === 1);
+});
+
+it('covers an agent on a linked machine, from sizes its host reads during the turn', async () => {
+  const two = await start();
+  const { hub, machine, machineId } = two;
+  await machine.enterRunnerMode();
+  await two.setMachineMode('runner');
+  const { agentId, projectId } = await two.newChat(hub);
+  await hub.database.db
+    .updateTable('projects')
+    .set({ machine_id: machineId })
+    .where('id', '=', projectId)
+    .execute();
+  const session = await working(hub, agentId, 'go', machine);
+  await grow(machine, agentId, session, 260_000);
+  await until('the reminder', () => got(session, 'about 260k tokens') === 1);
+
+  // Over the limit while the link is down: acted on once it is back.
+  two.cutLink();
+  await until('the link down', async () => !(await two.linkOnline()));
+  await grow(machine, agentId, session, 530_000);
+  await quiet();
+  session.endTurn();
+  await statusIs(machine, agentId, 'idle');
+  expect(got(session, LIMIT)).toBe(0);
+  two.restoreLink();
+  await until('the handoff request', () => got(session, LIMIT) === 1, 30_000);
+});
