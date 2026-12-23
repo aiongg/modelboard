@@ -61,3 +61,11 @@ export const LIMIT_HANDOFF_NOTE =
   'Read the handoff below and go on with the work it was doing. Start again the background jobs ' +
   'it names, unless they still run, and ask again what it asked the user and was not answered. ' +
   'If the last session was waiting for input, wait for it.';
+
+/** Left in a chat that ran out of context. */
+export const FULL_CHAT_NOTICE = 'This chat was full, so it continues in a new session.';
+
+/** What the session after one that ran out of context gets when no message waits. */
+export const GO_ON_MESSAGE =
+  'Automatic message from Modelboard, not from the user: go on with the work the last session was ' +
+  'doing. If it was waiting for input, wait for it.';

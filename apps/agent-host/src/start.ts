@@ -104,7 +104,10 @@ export interface StartAgentHostOptions {
   /** The model runtime; the Claude Agent SDK unless given (tests pass a fake). */
   runtime?: AgentRuntime;
   /** Tests shorten the times of the handoff guard and of the context readings. */
-  handoffGuard?: Pick<HandoffGuardDeps, 'tickMs' | 'promptWaitMs' | 'sizeSettlesMs'>;
+  handoffGuard?: Pick<
+    HandoffGuardDeps,
+    'tickMs' | 'promptWaitMs' | 'sizeSettlesMs' | 'turnSettlesMs'
+  >;
   contextSampleMs?: number;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */
   outboxRefreshMs?: number;
@@ -286,6 +289,7 @@ export const startAgentHost = async (
     decidePermission: (agentId, requestId, input) =>
       supervisor.decidePermission(agentId, requestId, { ...input, fromAsk: true }),
     limitHandoff: (agentId) => guard.requested(agentId),
+    goesOn: (agentId, tooLong) => guard.goesOn(agentId, tooLong),
     clock: systemClock,
     logger,
   });
@@ -395,6 +399,9 @@ export const startAgentHost = async (
     logger,
     beforeStart,
     holdMessage: (agentId, input) => guard.hold(agentId, input),
+    onRanOut: (agentId) => {
+      guard.ranOut(agentId);
+    },
     onOwnerStop: (agentId) => {
       guard.ownerStopped(agentId);
     },
@@ -403,6 +410,7 @@ export const startAgentHost = async (
   });
   const guard: HandoffGuard = new HandoffGuard({
     repos,
+    transcripts,
     clock: systemClock,
     agents: useCases.agents,
     supervisor,

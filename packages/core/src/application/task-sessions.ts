@@ -287,10 +287,12 @@ export const taskPacket = async (
       (c) =>
         c.kind === 'handoff' && (handoffFrom === undefined || c.sourceSessionId === handoffFrom),
     );
-  // The latest messages an agent sent the previous session may be held for this one, which gets
-  // them after the packet (`HandoffGuard`).
+  // The latest messages an agent sent the previous session, or the one the packet is for, may be
+  // held for the session that reads the packet, which gets them after it (`HandoffGuard`).
   const heldFrom = new Map<string, number>();
-  for (const { source } of previous ? await repos.handoffGuards.listHeld(previous.id) : []) {
+  const holding = [previous?.id, forSession].filter((s) => s !== undefined);
+  const held = await Promise.all(holding.map((s) => repos.handoffGuards.listHeld(s)));
+  for (const { source } of held.flat()) {
     if (source === 'user' || !('agentId' in source)) continue;
     heldFrom.set(source.agentId, (heldFrom.get(source.agentId) ?? 0) + 1);
   }

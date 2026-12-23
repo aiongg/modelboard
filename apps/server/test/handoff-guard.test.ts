@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { newAgentId, newMessageId, newTaskId } from '@modelboard/shared';
 import type { Agent, AgentId, MessageId, ProjectId, TaskId, Timestamp } from '@modelboard/shared';
 import { afterEach, expect, it } from 'vitest';
+import { turnResult } from '../../agent-host/test/fakes.ts';
 import type { FakeSession } from '../../agent-host/test/fakes.ts';
 import { transcriptPath } from '../../agent-host/src/sessions/transcripts.ts';
 import { startTwoBoards, until } from './two-boards.ts';
@@ -27,7 +28,12 @@ const start = async (): Promise<TwoBoards> => {
   boards = await startTwoBoards({
     outboxRefreshMs: 50,
     host: {
-      handoffGuard: { tickMs: 25, promptWaitMs: PROMPT_WAIT_MS, sizeSettlesMs: 0 },
+      handoffGuard: {
+        tickMs: 25,
+        promptWaitMs: PROMPT_WAIT_MS,
+        sizeSettlesMs: 0,
+        turnSettlesMs: 100,
+      },
       contextSampleMs: 25,
     },
   });
@@ -111,6 +117,33 @@ const callHandoff = async (session: FakeSession, summary: string) => {
   expect(outcome?.isError).not.toBe(true);
 };
 
+/** The turn fails as Claude's does once the conversation no longer fits. */
+const failTooLong = (session: FakeSession) => {
+  session.emit({
+    type: 'turn_end',
+    entry: { ...turnResult(true), error: 'Prompt is too long' },
+  });
+};
+
+/** A task session that did one turn, then got `text`. */
+const taskAt = async (board: Board, text: string) => {
+  const { taskId, agentId } = await newTask(board);
+  const session = await sessionWith(board, 'Long work');
+  session.context.maxTokens = 1_000_000;
+  session.emit({ type: 'session', sessionId: crypto.randomUUID() });
+  session.endTurn();
+  await statusIs(board, agentId, 'idle');
+  await send(board, agentId, text);
+  await until('the message', () => got(session, text) === 1);
+  return { taskId, agentId, session };
+};
+
+const openSession = (board: Board, taskId: TaskId): Promise<Agent> =>
+  until('an open session', async () =>
+    (await board.repos.agents.listByTasks([taskId])).find((s) => s.closedAt === null),
+  );
+
+const FULL = 'ran out of context before a proper handoff';
 const LIMIT = 'reached its context limit, so this is its last turn';
 
 it('reminds an agent at work at the threshold and each step, once, also across a restart', async () => {
@@ -318,4 +351,123 @@ it('covers an agent on a linked machine, from sizes its host reads during the tu
   expect(got(session, LIMIT)).toBe(0);
   two.restoreLink();
   await until('the handoff request', () => got(session, LIMIT) === 1, 30_000);
+});
+
+it('goes on in a new session when a turn no longer fits, once, with the messages it left', async () => {
+  const { hub } = await start();
+  const { taskId, agentId, session } = await taskAt(hub, 'do the export');
+  // Its recorded size is small: the failure alone tells.
+  session.emit({ type: 'task', taskId: 'job-1', running: true });
+  await until('the job', async () => {
+    return (await hub.repos.agents.findById(agentId))?.backgroundJobs === 1;
+  });
+  failTooLong(session);
+  await send(hub, agentId, 'and the import');
+  const next = await sessionWith(hub, 'and the import');
+  await hub.restartHostOnly();
+  await quiet();
+  expect(next).not.toBe(session);
+  const texts = next.sent.join('\n');
+  expect(texts).toContain(FULL);
+  expect(texts).toContain('Background jobs that were running');
+  expect(texts.split('do the export')).toHaveLength(2);
+  expect(texts.split('and the import')).toHaveLength(2);
+  expect(texts.indexOf('do the export')).toBeLessThan(texts.indexOf('and the import'));
+
+  const sessions = await hub.repos.agents.listByTasks([taskId]);
+  expect(sessions.map((s) => s.closedAt === null)).toEqual([false, true]);
+  const [old, now] = sessions;
+  expect([now?.model, now?.effort, now?.account]).toEqual([old?.model, old?.effort, old?.account]);
+  expect((await hub.repos.tasks.findById(taskId))?.stall).toBeNull();
+  const journal = await hub.repos.taskEvents.listByTask(taskId, 100);
+  expect(journal.filter((e) => e.payload['status'] === 'stalled')).toEqual([]);
+  const notices = (await hub.repos.marks.listByAgent(agentId)).filter((m) => m.kind === 'notice');
+  expect(notices.map((m) => m.data['text'])).toEqual([
+    'This chat was full, so it continues in a new session.',
+  ]);
+});
+
+it('stalls the task when the new session fails the same way before it finished a turn', async () => {
+  const { hub } = await start();
+  const { taskId, session } = await taskAt(hub, 'too much');
+  failTooLong(session);
+  const next = await until('the next session', () =>
+    hub.runtime.sessions.find((s) => got(s, FULL) > 0),
+  );
+  failTooLong(next);
+  await until('the stall', async () => {
+    return (await hub.repos.tasks.findById(taskId))?.stall?.detail === 'Prompt is too long';
+  });
+  await quiet();
+  expect(await hub.repos.agents.listByTasks([taskId])).toHaveLength(2);
+});
+
+it.each(['fails', 'ends without a handoff'])(
+  'goes on in a new session when the handoff turn at the limit %s',
+  async (how) => {
+    const { hub } = await start();
+    const { taskId, agentId, session } = await taskAt(hub, 'long one');
+    await grow(hub, agentId, session, 520_000);
+    await until('the order to hand off', () => got(session, 'call the handoff tool now') === 1);
+    session.endTurn();
+    await until('the handoff request', () => got(session, LIMIT) === 1);
+    session.endTurn(how === 'fails');
+    const next = await sessionWith(hub, FULL);
+    expect(got(next, 'go on with the work the last session was doing')).toBe(1);
+    expect((await openSession(hub, taskId)).parentAgentId).toBe(agentId);
+    expect((await hub.repos.tasks.findById(taskId))?.stall).toBeNull();
+    expect(got(session, LIMIT)).toBe(1);
+  },
+);
+
+it('leaves a chat that was full before alone until its next message', async () => {
+  const two = await start();
+  const { hub } = two;
+  const { agentId } = await two.newChat(hub);
+  const session = await working(hub, agentId, 'go');
+  session.endTurn();
+  await statusIs(hub, agentId, 'idle');
+  await send(hub, agentId, 'never answered');
+  await until('the message', () => got(session, 'never answered') === 1);
+  failTooLong(session);
+  await statusIs(hub, agentId, 'error');
+  await hub.repos.agents.updateContext(agentId, { usedTokens: 979_000, maxTokens: 1_000_000 });
+  // As left by a release that knew nothing of full chats.
+  await quiet();
+  await hub.repos.handoffGuards.remove(agentId);
+  await hub.restartHostOnly();
+  await quiet();
+  expect(hub.runtime.sessions).toHaveLength(1);
+
+  await send(hub, agentId, 'are you there');
+  const next = await sessionWith(hub, 'are you there');
+  expect(next).not.toBe(session);
+  expect(got(next, FULL)).toBe(1);
+  expect(next.sent.join('\n').split('never answered')).toHaveLength(2);
+  expect(got(session, LIMIT)).toBe(0);
+});
+
+it('continues a full chat of a linked machine at its next message', async () => {
+  const two = await start();
+  const { hub, machine, machineId } = two;
+  await machine.enterRunnerMode();
+  await two.setMachineMode('runner');
+  const { agentId, projectId } = await two.newChat(hub);
+  await hub.database.db
+    .updateTable('projects')
+    .set({ machine_id: machineId })
+    .where('id', '=', projectId)
+    .execute();
+  const session = await working(hub, agentId, 'go', machine);
+  session.endTurn();
+  await statusIs(hub, agentId, 'idle');
+  await send(hub, agentId, 'not finished');
+  await until('the message', () => got(session, 'not finished') === 1);
+  failTooLong(session);
+  await statusIs(hub, agentId, 'error');
+  await send(hub, agentId, 'next one');
+  const next = await sessionWith(machine, 'next one');
+  expect(next).not.toBe(session);
+  expect(got(next, FULL)).toBe(1);
+  expect(next.sent.join('\n').split('not finished')).toHaveLength(2);
 });

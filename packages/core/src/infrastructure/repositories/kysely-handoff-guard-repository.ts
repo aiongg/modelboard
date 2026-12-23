@@ -53,10 +53,32 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
       .values({
         id: input.messageId,
         agent_id: agentId,
-        position: (await this.#lastPosition(agentId)) + 1,
+        position: (await this.#positions(agentId)).last + 1,
         input: JSON.stringify(input),
         created_at: at,
       })
+      .onConflict((oc) => oc.column('id').doNothing())
+      .execute();
+  }
+
+  async holdFirst(
+    agentId: AgentId,
+    inputs: readonly InternalMessageInput[],
+    at: Timestamp,
+  ): Promise<void> {
+    if (inputs.length === 0) return;
+    const start = (await this.#positions(agentId)).first - inputs.length;
+    await this.db
+      .insertInto('held_messages')
+      .values(
+        inputs.map((input, i) => ({
+          id: input.messageId,
+          agent_id: agentId,
+          position: start + i,
+          input: JSON.stringify(input),
+          created_at: at,
+        })),
+      )
       .onConflict((oc) => oc.column('id').doNothing())
       .execute();
   }
@@ -72,10 +94,10 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
   }
 
   async moveHeld(from: AgentId, to: AgentId): Promise<void> {
-    const last = await this.#lastPosition(to);
+    const [{ last }, { first }] = await Promise.all([this.#positions(to), this.#positions(from)]);
     await this.db
       .updateTable('held_messages')
-      .set((eb) => ({ agent_id: to, position: eb('position', '+', last) }))
+      .set((eb) => ({ agent_id: to, position: eb('position', '+', last + 1 - first) }))
       .where('agent_id', '=', from)
       .execute();
   }
@@ -84,12 +106,13 @@ export class KyselyHandoffGuardRepository implements HandoffGuardRepository {
     await this.db.deleteFrom('held_messages').where('id', '=', messageId).execute();
   }
 
-  async #lastPosition(agentId: AgentId): Promise<number> {
-    const last = await this.db
+  /** Of the messages held for the agent; without any, the next one gets position 1. */
+  async #positions(agentId: AgentId): Promise<{ first: number; last: number }> {
+    const row = await this.db
       .selectFrom('held_messages')
-      .select((eb) => eb.fn.max('position').as('position'))
+      .select((eb) => [eb.fn.min('position').as('first'), eb.fn.max('position').as('last')])
       .where('agent_id', '=', agentId)
       .executeTakeFirst();
-    return last?.position ?? 0;
+    return { first: row?.first ?? 1, last: row?.last ?? 0 };
   }
 }

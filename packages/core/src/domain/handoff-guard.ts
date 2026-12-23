@@ -44,6 +44,11 @@ export const HandoffGuardState = z.object({
     .default(null),
   /** The chat that goes on for a chat picked up from; its id is stored before it exists. */
   successor: z.string().nullable().default(null),
+  /**
+   * The chat is full, or is over the limit and wrote no handoff: the chat that goes on gets what
+   * the transcript tells (`buildRestoreContext`).
+   */
+  ranOut: z.boolean().default(false),
   /** The successor's pickup while it goes out with a message. */
   pickup: PickupSnapshot.nullable().default(null),
 });

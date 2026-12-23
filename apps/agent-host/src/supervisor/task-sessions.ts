@@ -30,7 +30,7 @@ import type {
 } from '@modelboard/shared';
 import type { Logger } from 'pino';
 import { LIMIT_HANDOFF_NOTE } from './handoff-texts.ts';
-import { isStallText } from '../sessions/turn-protocol.ts';
+import { isStallText, PROMPT_TOO_LONG_TEXT } from '../sessions/turn-protocol.ts';
 
 /** What the next session on a task runs with, and the session it takes over from. */
 export interface NextTaskSession {
@@ -63,6 +63,8 @@ export interface TaskSessionsDeps {
   ) => Promise<unknown>;
   /** Whether the agent's handoff was requested because its context reached the limit. */
   limitHandoff?: (agentId: AgentId) => Promise<boolean>;
+  /** Whether the task goes on in a new session after the agent's turn (`HandoffGuard.goesOn`). */
+  goesOn?: (agentId: AgentId, tooLong: boolean) => Promise<boolean>;
   clock: Clock;
   logger: Logger;
   /** How long a working session may show no output before its task counts as stalled. */
@@ -422,6 +424,14 @@ export class TaskSessions {
     const { tasks, clock } = this.#d;
     // The user stopped the turn: it leaves the task where it was, unread state included.
     if (signal.interrupted) {
+      if (task.stall) await tasks.recordTurn(task.id, { stall: null });
+      return;
+    }
+    const tooLong = PROMPT_TOO_LONG_TEXT.test(signal.stall?.detail ?? '');
+    if (
+      (signal.stall !== null || signal.ended === 'none') &&
+      (await this.#d.goesOn?.(agent.id, tooLong)) === true
+    ) {
       if (task.stall) await tasks.recordTurn(task.id, { stall: null });
       return;
     }

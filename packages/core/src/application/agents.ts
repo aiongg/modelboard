@@ -44,6 +44,8 @@ import { ConflictError, InvalidInputError, NotFoundError } from '../domain/error
 import type { AccountDirectory } from '../domain/ports.ts';
 import type { CoreDeps } from './deps.ts';
 import { buildForkNote, buildPickupContext } from './pickup.ts';
+import { buildRestoreContext } from './restore.ts';
+import type { RanOut } from './restore.ts';
 import { continuationOf, taskPacket } from './task-sessions.ts';
 
 type NewAgentFields = Pick<Agent, 'title' | 'model' | 'effort' | 'account' | 'parentAgentId'>;
@@ -188,14 +190,20 @@ export const makeAgentUseCases = ({
   /**
    * The old chat as it is now, with a context built from its transcript. A session of a task
    * puts the task packet first, which the task's next session receives as after a handoff.
+   * `ranOut`: the chat ran out of context, and the context says so.
    */
-  const snapshotOf = async (from: Agent): Promise<PickupSnapshot> => {
+  const snapshotOf = async (from: Agent, ranOut?: RanOut): Promise<PickupSnapshot> => {
     const [digest, task] = await Promise.all([
       buildPickupContext(transcripts, from),
       from.taskId === null ? undefined : repos.tasks.findById(from.taskId),
     ]);
     const packet = task ? await taskPacket(repos, task.id, true, null, undefined, from.id) : null;
     const { firstRequest } = digest;
+    if (ranOut) {
+      const context = await buildRestoreContext(repos, transcripts, from, ranOut);
+      const { id: agentId, title } = from;
+      return { agentId, itemId: null, title, context, firstRequest, fork: false, ranOut: true };
+    }
     const context = packet === null ? digest.context : `${packet}\n\n${digest.context}`;
     return {
       agentId: from.id,
@@ -213,7 +221,7 @@ export const makeAgentUseCases = ({
    */
   const currentPickup = async (agent: Agent, stored: PickupSnapshot): Promise<PickupSnapshot> => {
     // A fork's note says where the fork was made; the original's later turns are not in it.
-    if (stored.fork) return stored;
+    if (stored.fork || stored.ranOut) return stored;
     const from = await repos.agents.findById(stored.agentId);
     if (!from) return stored;
     const since = (at: Timestamp | null) => at !== null && at > agent.createdAt;
@@ -280,10 +288,13 @@ export const makeAgentUseCases = ({
      *
      * `pickup` is the context to send now with the message of an earlier release's client
      * (`input.messageId`), which then does not wait; built anew on a repeat.
+     *
+     * `ranOut`: the host continues a chat that ran out of context (`buildRestoreContext`).
      */
     pickUp: async (
       fromId: AgentId,
       input: PickUpAgentInput,
+      ranOut?: RanOut,
     ): Promise<{ agent: Agent; created: boolean; pickup: PickupSnapshot | null }> => {
       const [from, existing] = await Promise.all([
         repos.agents.findById(fromId),
@@ -297,7 +308,7 @@ export const makeAgentUseCases = ({
       }
       if (existing) throw new ConflictError('agent', input.agentId, 'id already used');
       // Built before anything is stored, so a failure here leaves no empty chat behind.
-      const pickup = await snapshotOf(from);
+      const pickup = await snapshotOf(from, ranOut);
       const fields: NewAgentFields = {
         title: pickupTitle(from),
         model: from.model,
