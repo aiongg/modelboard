@@ -167,7 +167,7 @@
 </section>
 
 {#snippet row(agent: ActiveAgentView, group: ContextGroupId)}
-  <li class="agent {group}" class:offline={agent.offline}>
+  <li class="agent {group}" class:single={!details && agent.window === null} class:offline={agent.offline}>
     <button
       type="button"
       class="open"
@@ -435,6 +435,10 @@
     font-size: var(--text-sm);
   }
 
+  .single .who {
+    grid-row: 1 / span 2;
+  }
+
   .what {
     min-width: 0;
     overflow: hidden;
@@ -608,6 +612,7 @@
   @media (max-width: 767.98px), (pointer: coarse) and (max-width: 1023.98px) {
     .screen {
       --row-height: 48px;
+      --touch-min: 48px;
     }
 
     .scale {
@@ -624,7 +629,7 @@
       padding: 10px var(--space-4) 0;
     }
 
-    .who,
+    .agent .who,
     .context {
       grid-row: auto;
       grid-column: 1 / -1;
@@ -653,7 +658,7 @@
     }
 
     .where:not(.none)::before,
-    .last::before {
+    .line .last::before {
       content: '· ';
     }
 
