@@ -400,6 +400,7 @@ export class SessionManager {
       { repos, transcripts, io },
       agent.projectId,
       input.attachments.map((a) => a.itemId),
+      input.attachedItems?.filter((item) => item !== null),
     );
     const quoted = await this.#quotedAgentMessage(entryId, input.text, input.source);
     this.#seenMessages.add(entryId);

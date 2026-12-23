@@ -54,6 +54,8 @@ const QUIET_CHECK_MS = 1_000;
 /** The hub's host answers a task question at once; a turn end does not wait longer. */
 const OPEN_SUBTASK_TIMEOUT_MS = 10_000;
 /** A worker reads its own agent's files and the few it attaches; the host caches the rest. */
+/** A message for a machine's worker carries its attached items; a mockup alone can be 500 kB. */
+const MESSAGE_MAX_BYTES = 32 * 1024 * 1024;
 const WORKER_MAX_CACHED_BYTES = 32 * 1024 * 1024;
 
 export interface WorkerDeps {
@@ -265,7 +267,7 @@ export const startWorker = async (deps: WorkerDeps): Promise<RunningWorker> => {
     }
     switch (path) {
       case workerPaths.messages(): {
-        const input = parse(InternalMessageInput, await readJson(req));
+        const input = parse(InternalMessageInput, await readJson(req, MESSAGE_MAX_BYTES));
         if (exiting) throw new LinkError('host_unavailable', 'The agent worker is exiting');
         await manager.sendMessage(agentId, input);
         break;
