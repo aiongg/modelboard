@@ -69,4 +69,40 @@ describe('composeTaskPacket', () => {
     // task_get shows the handoff too, so a session without its packet can recover it.
     expect(composeTaskPacket(input, false)).toContain('Next step: Ship the parser.');
   });
+
+  it('lists open sub-tasks and only counts closed ones, with how to list them', () => {
+    const child = (n: number, lifecycle: 'open' | 'done' | 'dropped') => ({
+      key: `DS-31.${String(n)}`,
+      title: `Part ${String(n)}`,
+      lifecycle,
+      state: '',
+      stall: null,
+    });
+    const input: TaskPacketInput = {
+      task: { id: newTaskId(), title: 'Lead', lifecycle: 'open', state: '' } as unknown as Task,
+      key: 'DS-31',
+      brief: null,
+      briefId: null,
+      briefAuthor: null,
+      parent: null,
+      requester: null,
+      cards: [],
+      asks: [],
+      children: [child(1, 'done'), child(2, 'open'), child(3, 'dropped')],
+      dependsOn: [],
+      since: null,
+      handoff: null,
+      note: null,
+      catchup: '',
+    };
+
+    const packet = composeTaskPacket(input, true);
+
+    expect(packet).toContain('- DS-31.2 Part 2 (open)');
+    expect(packet).not.toContain('Part 1');
+    expect(packet).not.toContain('Part 3');
+    expect(packet).toContain(
+      '- 2 closed: list them with task_list({taskId: "DS-31", scope: "children", lifecycle: "closed"})',
+    );
+  });
 });

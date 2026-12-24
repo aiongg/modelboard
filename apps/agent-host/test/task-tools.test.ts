@@ -985,6 +985,28 @@ describe('task tools', { timeout: 30_000 }, () => {
     expect(write.text).toContain('another project');
   });
 
+  it('lists the closed sub-tasks of the task `taskId` names, for a caller outside it', async () => {
+    const { json, chat, taskWithSession } = await setup();
+    const lead = await taskWithSession('Lead');
+    const { created } = (await json(lead.agent.id, 'task_create', {
+      tasks: [{ title: 'Finished part' }, { title: 'Open part' }],
+    })) as { created: { taskId: TaskId }[] };
+    await json(lead.agent.id, 'task_close', {
+      taskId: created[0]?.taskId,
+      outcome: 'done',
+      summary: 'Built and tested.',
+    });
+    const outsider = await chat();
+
+    const { tasks } = (await json(outsider.id, 'task_list', {
+      taskId: lead.task.id,
+      scope: 'children',
+      lifecycle: 'closed',
+    })) as { tasks: { title: string }[] };
+
+    expect(tasks.map((t) => t.title)).toEqual(['Finished part']);
+  });
+
   it('lets a session above an imported task steer and start it, and no unrelated one', async () => {
     const { json, call, chat, taskWithSession, sent } = await setup();
     const lead = await taskWithSession('Lead');

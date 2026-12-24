@@ -290,8 +290,9 @@ export const TASK_SPECS = {
     name: TASK_TOOL_NAMES.list,
     description:
       'List tasks with key, id, title and status: those of your project, your task’s subtree, ' +
-      'or its sub-tasks.',
+      'or its sub-tasks. With `taskId`, the subtree or sub-tasks of that task instead.',
     inputShape: {
+      taskId: TaskIdOrKey.optional().describe('Task id or key (e.g. AT-20); default your own task'),
       scope: z.enum(['project', 'subtree', 'children']).default('subtree'),
       lifecycle: TaskListFilter.default('open'),
     },
@@ -943,17 +944,19 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.list,
-      handler: ({ scope, lifecycle }) =>
+      handler: ({ taskId, scope, lifecycle }) =>
         answering(async () => {
           const caller = await binding.caller();
+          const named = taskId === undefined ? null : await binding.resolveTask(taskId);
+          const projectId = named?.projectId ?? caller.projectId;
+          const own = named?.id ?? caller.taskId;
           const { tasks, dependencies, sessions } = await deps.tasks.listTasks(
-            caller.projectId,
+            projectId,
             lifecycle,
           );
-          const project = await deps.repos.projects.findById(caller.projectId);
+          const project = await deps.repos.projects.findById(projectId);
           let shown = tasks;
-          if (scope !== 'project' && caller.taskId !== null) {
-            const own = caller.taskId;
+          if (scope !== 'project' && own !== null) {
             const wanted =
               scope === 'children'
                 ? new Set(tasks.filter((t) => t.parentId === own).map((t) => t.id))

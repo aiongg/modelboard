@@ -4,6 +4,7 @@ import {
   PEER_TOOL_NAMES,
   quotedAgentText,
   RESOURCE_TOOL_NAMES,
+  TASK_TOOL_NAMES,
 } from '@modelboard/shared';
 import type { Ask, HandoffData, Task, Timestamp } from '@modelboard/shared';
 
@@ -176,9 +177,10 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const cards = input.cards
     .filter((c) => !c.superseded)
     .sort((a, b) => standingRank(a) - standingRank(b));
-  const children = [...input.children].sort(
-    (a, b) => Number(a.lifecycle !== 'open') - Number(b.lifecycle !== 'open'),
-  );
+  // Closed sub-tasks are only counted: a long-running task has hundreds, and every session
+  // would start with the whole list.
+  const children = input.children.filter((c) => c.lifecycle === 'open');
+  const closedChildren = input.children.length - children.length;
   const brief = input.brief?.trim() ?? '';
   const header = [
     `# ${input.key} ${task.title}`,
@@ -284,11 +286,18 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
     Infinity,
     (n) => `- ${String(n)} earlier answered asks left out`,
   );
+  const listChildren = (lifecycle: 'open' | 'closed'): string =>
+    `${TASK_TOOL_NAMES.list}({taskId: "${input.key}", scope: "children", lifecycle: "${lifecycle}"})`;
   const childLines = list(
     children.map((c) => line(refLine(c))),
     Infinity,
-    (n) => `- ${String(n)} more sub-tasks: list them with task_list`,
+    (n) => `- ${String(n)} more open sub-tasks: list them with ${listChildren('open')}`,
   );
+  if (closedChildren > 0) {
+    childLines.push(
+      `- ${String(closedChildren)} closed: list them with ${listChildren('closed')}, read one with ${TASK_TOOL_NAMES.read}`,
+    );
+  }
   const waitLines = list(
     input.dependsOn.map((d) => line(refLine(d))),
     Infinity,
