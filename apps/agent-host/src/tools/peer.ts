@@ -149,7 +149,7 @@ const onMachine = (target: AgentId, at: string | null, machine: string | undefin
 /** The chat a message to `id` goes to: a task's session that handed off went on in another. */
 const openChatOf = async (deps: PeerToolDeps, id: AgentId): Promise<AgentId> => {
   const agent = await deps.repos.agents.findById(id);
-  if (!agent || agent.closedAt === null || agent.taskId === null) return id;
+  if (!agent?.closedAt || agent.taskId === null) return id;
   return continuationOf(await deps.repos.agents.listByTasks([agent.taskId]), id)?.id ?? id;
 };
 
