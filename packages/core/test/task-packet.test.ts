@@ -42,6 +42,7 @@ describe('composeTaskPacket', () => {
           from: author,
           text: `Update ${String(i)}: ${'y'.repeat(3_000)}`,
         })),
+        handled: 28,
         previousSession: previous,
       },
       handoff: {
@@ -51,6 +52,11 @@ describe('composeTaskPacket', () => {
         author: previous,
         cardId: 'handoff-line',
       },
+      talk: Array.from({ length: 60 }, (_, i) => ({
+        at: `2026-12-20T01:00:${String(i).padStart(2, '0')}.000Z` as Timestamp,
+        author: i % 2 === 0 ? null : previous,
+        text: `Talk ${String(i)}. ${'z'.repeat(1_000)}`,
+      })),
       note: null,
       catchup: 'Decide the format.',
     };
@@ -65,7 +71,16 @@ describe('composeTaskPacket', () => {
     expect(packet).toContain('Update 199:');
     expect(packet).not.toContain('Update 0:');
     expect(packet).toMatch(/- \d+ earlier messages left out/);
+    expect(packet).toContain('28 earlier messages from other agents are left out');
     expect(packet).toContain('You work on this task as one of its sessions.');
+    // The conversation's end comes last, before the reminder to go on from it.
+    expect(packet).toContain('Talk 59.');
+    expect(packet).not.toContain('Talk 0.');
+    expect(packet.indexOf('Talk 58.')).toBeLessThan(packet.indexOf('Talk 59.'));
+    expect(packet.indexOf('Talk 59.')).toBeLessThan(
+      packet.indexOf('You continue the conversation above.'),
+    );
+    expect(composeTaskPacket(input, false)).not.toContain('Talk 59.');
     // task_get shows the handoff too, so a session without its packet can recover it.
     expect(composeTaskPacket(input, false)).toContain('Next step: Ship the parser.');
   });
@@ -92,6 +107,7 @@ describe('composeTaskPacket', () => {
       dependsOn: [],
       since: null,
       handoff: null,
+      talk: [],
       note: null,
       catchup: '',
     };

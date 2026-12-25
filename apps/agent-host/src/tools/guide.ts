@@ -54,19 +54,28 @@ Hand off when your context runs low and work remains. If the work is finished, c
 handoff({
   summary: "Export API done: commit 1a2b3c4 on branch export-api, route test passes. Export button half done in src/pages/Notes, uncommitted in the worktree. The owner chose CSV over JSON. Measurements: .thoughts/export-timings.md.",
   nextStep: "Finish the button's error state, then run the full test suite.",
-  openQuestions: ["Should archived notes be exported?"]
+  openQuestions: ["Should archived notes be exported?"],
+  inProgress: "The owner had just asked for a progress bar in the export; I said yes and have not started it.",
+  ownerInstructions: "\\"Never block the UI while it exports.\\" \\"CSV, not JSON.\\" Agreed, not started: progress bar.",
+  decisions: "Export runs in a worker (mine): the main thread froze at 5,000 notes.",
+  mustRead: "src/pages/Notes/export.ts: the half-done error state.",
+  warnings: "Don't run the export test against the shared database; it locks it."
 })
 \`\`\`
 
 Then end your turn. The next session starts on the same task and this chat closes; \`task_message\` then reaches the new one.
 
-**The next session gets** the task's brief, Needs you, list of resources, sub-tasks, messages other agents sent, and your handoff. It does not get your conversation.
+**The next session gets** the task's brief, Needs you, list of resources, sub-tasks, messages from other agents that you had not taken in, your handoff, and the end of the owner's conversation word for word: what they typed and the replies they read, your last one included. It does not get your tool calls, their results or your exchanges with other agents.
 
-**So write down** what is done and how you checked it, what is unfinished and where, decisions with their reasons, what failed, and running sub-tasks you wait for. Name branches, commits and files exactly.
+**Cover the whole session.** Early instructions and decisions are lost most often. Copy what still holds from the handoff you started from, instead of pointing to it.
+
+**Don't leave in the middle of a talk.** If the owner waits for an answer, give it first.
+
+**Write down** what is done and how you checked it, what is unfinished and where, decisions with their reasons, what failed, and running sub-tasks you wait for. Name branches, commits and files exactly.
 
 **Files.** Put long notes, logs and scripts in the project's \`.thoughts/\` folder and name them in the summary. Things the owner should see are resources.
 
-**Approvals don't carry over.** The next session reads your handoff as an agent's text, and can't relay what the owner typed in this chat. Before you hand off, relay answers other tasks wait for (\`owner_quote_send\`) and finish what the owner approved, or say that it needs asking again.
+**Approvals.** The next session reads your handoff as an agent's text; only the owner's own words in the conversation count as theirs, and it can't relay those. Before you hand off, relay answers other tasks wait for (\`owner_quote_send\`), and say which approvals you have used.
 
 A chat without a task can't hand off; make it a task first with \`task_create\` and \`adopt: true\`.`;
 

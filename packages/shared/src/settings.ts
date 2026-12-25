@@ -22,10 +22,9 @@ export const DEFAULT_HANDOFF_INSTRUCTION =
 export const DEFAULT_MANUAL_HANDOFF_INSTRUCTION = `The user asks for a handoff: they will continue this work in a new session. ${HANDOFF_REPLY}`;
 
 const TASK_HANDOFF_CALL =
-  'Call the handoff tool: a self-contained summary (the goal, decisions made and instructions ' +
-  'from the user that still apply, what is done and in progress, which files), the next step ' +
-  'and the open questions. The next session on this task starts from it. Do not change ' +
-  'anything else.';
+  'Call the handoff tool and fill in every field, for the whole session and what still holds ' +
+  'from the handoff it started from. The next session on this task goes on from it. Do not ' +
+  'change anything else.';
 
 /** What a handoff turn of a session on a task sends: the next session starts from its handoff. */
 export const TASK_HANDOFF_INSTRUCTION = `Automatic request, not from the user: this session has been idle and its context is large, so the task continues in a new session. ${TASK_HANDOFF_CALL}`;

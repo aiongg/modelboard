@@ -106,7 +106,7 @@ export interface StartAgentHostOptions {
   /** Tests shorten the times of the handoff guard and of the context readings. */
   handoffGuard?: Pick<
     HandoffGuardDeps,
-    'tickMs' | 'promptWaitMs' | 'sizeSettlesMs' | 'turnSettlesMs'
+    'tickMs' | 'promptWaitMs' | 'ownerTalkMs' | 'sizeSettlesMs' | 'turnSettlesMs'
   >;
   contextSampleMs?: number;
   /** How often the hub's host looks for machines whose outbox to read; tests shorten it. */

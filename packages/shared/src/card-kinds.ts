@@ -66,6 +66,13 @@ export const HandoffData = z.object({
   summary: Markdown,
   nextStep: Markdown,
   openQuestions: z.array(Line).max(HANDOFF_QUESTIONS_MAX).default([]),
+  /** What the session was in the middle of, with the owner or in the work. */
+  inProgress: Markdown.optional(),
+  /** The owner's instructions that still hold, quoted. */
+  ownerInstructions: Markdown.optional(),
+  decisions: Markdown.optional(),
+  mustRead: Markdown.optional(),
+  warnings: Markdown.optional(),
 });
 export type HandoffData = z.infer<typeof HandoffData>;
 

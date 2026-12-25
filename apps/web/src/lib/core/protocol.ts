@@ -67,6 +67,7 @@ const AFTER_BRIEF = new RegExp(
     'Messages since the last session',
     'Handoff from the last session',
     'Note from whoever started this session',
+    'Conversation with the owner so far',
   ].join('|')})\\n|You work on this task as one of its sessions\\.)`,
 );
 

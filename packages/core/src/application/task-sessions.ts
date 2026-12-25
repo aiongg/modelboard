@@ -28,10 +28,11 @@ import type {
 } from '@modelboard/shared';
 import { buildAgent } from '../domain/agent.ts';
 import { ConflictError, InvalidInputError, NotFoundError } from '../domain/errors.ts';
-import type { Repositories } from '../domain/ports.ts';
+import type { Repositories, TranscriptReader } from '../domain/ports.ts';
 import { composeTaskPacket } from '../domain/task-packet.ts';
 import type { PacketCard, PacketMessage, TaskRef } from '../domain/task-packet.ts';
 import { makeAccountSwitch } from './account-switch.ts';
+import { readOwnerTalk } from './owner-talk.ts';
 import { machineAutoAccount, resolveDefaultAccount } from './agents.ts';
 
 /** New chats in the project take the automatic account: this computer's, or its machine's once known. */
@@ -210,8 +211,9 @@ const refOf = (keys: ReadonlyMap<ProjectId, string>, task: Task): TaskRef => ({
 
 /**
  * The task packet as Markdown, with the last handoff (for a new session, that of the session it
- * continues, by `handoffFrom`). For a new session it adds the answers and messages since the
- * previous session started, and `note`.
+ * continues, by `handoffFrom`). For a new session it adds the answers since the previous session
+ * started, the messages that session did not take in, and `note`. With `transcripts`, a session
+ * that continues another also gets the end of the owner's conversation.
  */
 export const taskPacket = async (
   repos: Repositories,
@@ -221,6 +223,7 @@ export const taskPacket = async (
   /** The session the packet is for, when it exists already. */
   forSession?: AgentId,
   handoffFrom?: AgentId,
+  transcripts?: Pick<TranscriptReader, 'listRecent'>,
 ): Promise<string> => {
   const [task, cards, asks, children, dependencies, sessions, journal, catchup] = await Promise.all(
     [
@@ -304,13 +307,19 @@ export const taskPacket = async (
       return true;
     }),
   );
-  const messages: PacketMessage[] = journal
-    .filter((e: TaskEvent) => e.type === 'message_received' && after(e.at) && !heldLines.has(e))
-    .map((e) => ({
-      at: e.at,
-      from: typeof e.payload['from'] === 'string' ? e.payload['from'] : String(e.actor),
-      text: typeof e.payload['text'] === 'string' ? e.payload['text'] : '',
-    }));
+  // A session that handed off had taken in what came before its last turn. One that ended
+  // without a handoff may have left any of its messages undone.
+  const tookIn =
+    previous !== undefined && handoffLine?.actor === previous.id ? previous.turnStartedAt : null;
+  const received = journal.filter(
+    (e: TaskEvent) => e.type === 'message_received' && after(e.at) && !heldLines.has(e),
+  );
+  const fresh = received.filter((e) => tookIn === null || e.at > tookIn);
+  const messages: PacketMessage[] = fresh.map((e) => ({
+    at: e.at,
+    from: typeof e.payload['from'] === 'string' ? e.payload['from'] : String(e.actor),
+    text: typeof e.payload['text'] === 'string' ? e.payload['text'] : '',
+  }));
   const parent = task.parentId ? byId.get(task.parentId) : undefined;
   const requester = task.requesterId ? byId.get(task.requesterId) : undefined;
   return composeTaskPacket(
@@ -333,6 +342,7 @@ export const taskPacket = async (
         ? {
             answers: asks.filter((a) => after(a.answeredAt)),
             messages,
+            handled: received.length - fresh.length,
             previousSession: previous.id,
           }
         : null,
@@ -349,6 +359,10 @@ export const taskPacket = async (
               cardId: handoffCard.id,
             }
           : null,
+      talk:
+        transcripts !== undefined && forNewSession && handoffFrom !== undefined && previous
+          ? await readOwnerTalk(transcripts, sessions, previous)
+          : [],
       note,
       catchup: catchup?.text ?? '',
     },
@@ -364,6 +378,7 @@ export const makeTaskSessionUseCases = ({
   boardEvents,
   accounts,
   quota,
+  transcripts,
 }: CoreDeps) => {
   const packet = (
     id: TaskId,
@@ -371,7 +386,8 @@ export const makeTaskSessionUseCases = ({
     note: string | null = null,
     forSession?: AgentId,
     handoffFrom?: AgentId,
-  ): Promise<string> => taskPacket(repos, id, forNewSession, note, forSession, handoffFrom);
+  ): Promise<string> =>
+    taskPacket(repos, id, forNewSession, note, forSession, handoffFrom, transcripts);
 
   /**
    * The chat a message to task `id` goes to: `preferred` (the chat that created the sub-task,

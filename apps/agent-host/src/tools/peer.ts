@@ -1,4 +1,4 @@
-import { NotFoundError } from '@modelboard/core';
+import { continuationOf, NotFoundError } from '@modelboard/core';
 import type { AgentUseCases, Repositories } from '@modelboard/core';
 import {
   AgentId,
@@ -146,15 +146,22 @@ const onMachine = (target: AgentId, at: string | null, machine: string | undefin
   }
 };
 
+/** The chat a message to `id` goes to: a task's session that handed off went on in another. */
+const openChatOf = async (deps: PeerToolDeps, id: AgentId): Promise<AgentId> => {
+  const agent = await deps.repos.agents.findById(id);
+  if (!agent?.closedAt || agent.taskId === null) return id;
+  return continuationOf(await deps.repos.agents.listByTasks([agent.taskId]), id)?.id ?? id;
+};
+
 /**
- * Sends `text` from agent `from` to agent `target` as an `agent_send` message, in a turn at
+ * Sends `text` from agent `from` to agent `to` as an `agent_send` message, in a turn at
  * `turnHops`, within the limits (`PeerRateLimit`); with `ownerQuote`, the message relays it and
  * `text` is the sender's note. Returns null once delivered, or the refusal.
  */
 export const sendAsAgent = async (
   deps: PeerToolDeps,
   from: AgentId,
-  target: AgentId,
+  to: AgentId,
   text: string,
   options: { turnHops: number; machine?: string | undefined; ownerQuote?: OwnerQuote },
 ): Promise<ToolOutcome | null> => {
@@ -167,6 +174,7 @@ export const sendAsAgent = async (
     );
   }
   try {
+    const target = await openChatOf(deps, to);
     if (target === from) {
       throw new PeerRefusal('validation_failed', 'An agent cannot message itself');
     }

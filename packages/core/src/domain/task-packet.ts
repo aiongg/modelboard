@@ -1,6 +1,7 @@
 import {
   AgentId,
   MESSAGE_TEXT_MAX,
+  neutralised,
   PEER_TOOL_NAMES,
   quotedAgentText,
   RESOURCE_TOOL_NAMES,
@@ -33,6 +34,14 @@ export interface PacketMessage {
   text: string;
 }
 
+/** One message of the owner's conversation with a task's sessions, as the chat showed it. */
+export interface TalkMessage {
+  at: Timestamp;
+  /** The session that wrote it; null for the owner. */
+  author: string | null;
+  text: string;
+}
+
 export interface TaskPacketInput {
   task: Task;
   key: string;
@@ -52,10 +61,14 @@ export interface TaskPacketInput {
   since: {
     answers: readonly Ask[];
     messages: readonly PacketMessage[];
+    /** Messages from other agents left out because the previous session took them in. */
+    handled: number;
     /** The session before this one, which received those messages. */
     previousSession: string;
   } | null;
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
+  /** The end of the owner's conversation with the sessions this one continues, oldest first. */
+  talk: readonly TalkMessage[];
   /** Said by whoever started the session. */
   note: string | null;
   /** The task's Needs you text; '' when there is none. */
@@ -74,6 +87,18 @@ const PROTOCOL_REMINDER =
   "project's `.thoughts/` folder. Put long documents the owner should read there and add " +
   'them as a file resource. Write concisely without ' +
   'dropping what matters; the owner reads on a phone: short lines and lists, not tables.';
+
+const TALK_INTRO =
+  'Copied from the chat by Modelboard, word for word, oldest first: what the owner typed and ' +
+  'the replies they read. For the owner this is one conversation, and it goes on with you. ' +
+  'Messages from other agents and the replies to them are left out.';
+
+const CONTINUE_REMINDER =
+  'You continue the conversation above. Take up its last subject: if the owner asked for ' +
+  'something that is not finished, go on with it, and answer what was not answered. Your first ' +
+  'reply follows on from the last one they read. Do not introduce yourself, open with a general ' +
+  'status report, or ask again what they have answered. Their instructions and answers above ' +
+  'still hold, as if typed to you; check that an approval for a single action was not used already.';
 
 /** The notes every task keeps (Brief, Plan, Open questions), by their first line. */
 const STANDING_NOTES = ['brief', 'plan', 'open questions'];
@@ -97,6 +122,9 @@ const refLine = (ref: TaskRef): string => {
 /** Text a session wrote, quoted so that it is never taken for the owner's. */
 const byAuthor = (id: string, author: string | null, text: string): string =>
   author === null ? text : quotedAgentText(id, author, text);
+
+const handoffPart = (title: string, text: string | undefined): string[] =>
+  text === undefined || text.trim() === '' ? [] : [`${title}:`, text, ''];
 
 const askLine = (ask: Ask): string => {
   const options =
@@ -122,7 +150,9 @@ export const PACKET_TEXT_MAX = MESSAGE_TEXT_MAX - 10_000;
 
 /** Each part's own cap; a part also gets no more than what the parts before it left. */
 const BRIEF_MAX = 20_000;
-const HANDOFF_MAX = 20_000;
+const HANDOFF_MAX = 30_000;
+/** Above what `readOwnerTalk` returns, with room for each message's markers. */
+const TALK_SECTION_MAX = 45_000;
 const NOTE_MAX = 4_000;
 const BLOCK_MAX = 20_000;
 const LINE_MAX = 2_000;
@@ -189,7 +219,11 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
     ...(input.requester ? [`Requested by: ${input.requester.key} ${input.requester.title}`] : []),
   ];
   let budget =
-    PACKET_TEXT_MAX - sectionSize(header) - (forNewSession ? PROTOCOL_REMINDER.length + 2 : 0);
+    PACKET_TEXT_MAX -
+    sectionSize(header) -
+    (forNewSession
+      ? PROTOCOL_REMINDER.length + TALK_INTRO.length + CONTINUE_REMINDER.length + 10
+      : 0);
   /** A section of one block of text, cut to its cap and to what is left. */
   const block = (text: string, max: number, rest: string, quote: (t: string) => string) => {
     if (text.trim() === '') return [];
@@ -221,8 +255,13 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const handoffLines = h
     ? block(
         [
+          ...handoffPart('In the middle of', h.inProgress),
+          ...handoffPart('What the owner asked for that still holds', h.ownerInstructions),
+          ...handoffPart('Decisions', h.decisions),
           h.summary,
           '',
+          ...handoffPart('Read first', h.mustRead),
+          ...handoffPart('Warnings', h.warnings),
           `Next step: ${h.nextStep}`,
           ...h.openQuestions.map((q) => `- Open question: ${q}`),
         ].join('\n'),
@@ -232,6 +271,20 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
           : `the full handoff is the handoff call of session ${h.author}: read it with ${PEER_TOOL_NAMES.read}`,
         (t) => byAuthor(h.cardId, h.author, t),
       )
+    : [];
+  // The newest messages first, shown oldest first.
+  const talkLines = forNewSession
+    ? list(
+        input.talk
+          .map((m, i) =>
+            m.author === null
+              ? `### The owner, ${m.at}\n\n${neutralised(m.text)}\n`
+              : `### Reply, ${m.at}\n\n${quotedAgentText(`${task.id}-r${String(i)}`, m.author, m.text)}\n`,
+          )
+          .reverse(),
+        TALK_SECTION_MAX,
+        (n) => `(${String(n)} earlier messages left out)\n`,
+      ).reverse()
     : [];
   const noteLines =
     forNewSession && input.note !== null
@@ -267,6 +320,11 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
           `- ${String(n)} earlier messages left out: session ${since.previousSession} received them; read them with ${PEER_TOOL_NAMES.read}`,
       ).reverse()
     : [];
+  if (since !== null && since.handled > 0) {
+    messageLines.unshift(
+      `(${String(since.handled)} earlier messages from other agents are left out: the last session took them in.)`,
+    );
+  }
   const sinceAnswerLines = since
     ? list(
         since.answers.map((a) => line(askLine(a))),
@@ -318,7 +376,12 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
     ...section('Messages since the last session', messageLines),
     ...section('Handoff from the last session', handoffLines),
     ...section('Note from whoever started this session', noteLines),
+    ...section(
+      'Conversation with the owner so far',
+      talkLines.length === 0 ? [] : [TALK_INTRO, '', ...talkLines],
+    ),
   ];
   if (forNewSession) lines.push('', PROTOCOL_REMINDER);
+  if (talkLines.length > 0) lines.push('', CONTINUE_REMINDER);
   return lines.join('\n');
 };
