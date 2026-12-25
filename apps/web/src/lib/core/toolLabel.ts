@@ -10,6 +10,7 @@ const HOST_LABELS: Record<string, string> = {
   task_close: 'Close task',
   task_merge: 'Merge task',
   handoff: 'Hand off',
+  handoff_log: 'Read handoff log',
   catchup_update: 'Update needs you',
   needs_you: 'Update needs you',
   task_create: 'Create task',

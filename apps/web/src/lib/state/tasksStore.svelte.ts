@@ -33,6 +33,7 @@ import {
   type TaskDetailResponse,
   type TaskEvent,
   type TaskFeedMessage,
+  type TaskHandoff,
   type TaskId,
   type TaskStatus,
   type Timestamp,
@@ -592,6 +593,11 @@ export class TasksStore {
 
   dismissMergeError(): void {
     this.mergeError = null;
+  }
+
+  /** What the task's sessions left the ones after them, newest first. */
+  listHandoffs(id: TaskId): Promise<TaskHandoff[]> {
+    return this.#deps.gateway.listHandoffs(id);
   }
 
   /** What moving the open chats of the task and its sub-tasks to `account` would do. */

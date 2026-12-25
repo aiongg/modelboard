@@ -67,6 +67,8 @@ export interface TaskPacketInput {
     previousSession: string;
   } | null;
   handoff: (HandoffData & { author: string | null; cardId: string }) | null;
+  /** Handoffs of the task other than `handoff`. */
+  earlierHandoffs: number;
   /** The end of the owner's conversation with the sessions this one continues, oldest first. */
   talk: readonly TalkMessage[];
   /** Said by whoever started the session. */
@@ -125,6 +127,20 @@ const byAuthor = (id: string, author: string | null, text: string): string =>
 
 const handoffPart = (title: string, text: string | undefined): string[] =>
   text === undefined || text.trim() === '' ? [] : [`${title}:`, text, ''];
+
+/** A handoff as a session reads it, whole. */
+export const handoffText = (h: HandoffData): string =>
+  [
+    ...handoffPart('In the middle of', h.inProgress),
+    ...handoffPart('What the owner asked for that still holds', h.ownerInstructions),
+    ...handoffPart('Decisions', h.decisions),
+    h.summary,
+    '',
+    ...handoffPart('Read first', h.mustRead),
+    ...handoffPart('Warnings', h.warnings),
+    `Next step: ${h.nextStep}`,
+    ...h.openQuestions.map((q) => `- Open question: ${q}`),
+  ].join('\n');
 
 const askLine = (ask: Ask): string => {
   const options =
@@ -254,24 +270,22 @@ export const composeTaskPacket = (input: TaskPacketInput, forNewSession: boolean
   const h = input.handoff;
   const handoffLines = h
     ? block(
-        [
-          ...handoffPart('In the middle of', h.inProgress),
-          ...handoffPart('What the owner asked for that still holds', h.ownerInstructions),
-          ...handoffPart('Decisions', h.decisions),
-          h.summary,
-          '',
-          ...handoffPart('Read first', h.mustRead),
-          ...handoffPart('Warnings', h.warnings),
-          `Next step: ${h.nextStep}`,
-          ...h.openQuestions.map((q) => `- Open question: ${q}`),
-        ].join('\n'),
+        handoffText(h),
         HANDOFF_MAX,
         h.author === null
           ? `read the full handoff with ${RESOURCE_TOOL_NAMES.read} ${h.cardId}`
-          : `the full handoff is the handoff call of session ${h.author}: read it with ${PEER_TOOL_NAMES.read}`,
+          : `read the full handoff with ${TASK_TOOL_NAMES.handoffLog}({handoffId: "${h.cardId}"})`,
         (t) => byAuthor(h.cardId, h.author, t),
       )
     : [];
+  if (input.earlierHandoffs > 0) {
+    handoffLines.push(
+      `${handoffLines.length > 0 ? '\n' : ''}${String(input.earlierHandoffs)} earlier ` +
+        `${input.earlierHandoffs === 1 ? 'handoff' : 'handoffs'} of this task: list, search and ` +
+        `read them with ${TASK_TOOL_NAMES.handoffLog}({taskId: "${input.key}"}). Look there for ` +
+        'something older before you ask the owner about it or work it out again.',
+    );
+  }
   // The newest messages first, shown oldest first.
   const talkLines = forNewSession
     ? list(

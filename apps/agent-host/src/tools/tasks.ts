@@ -1,5 +1,6 @@
 import {
   ConflictError,
+  handoffText,
   InvalidInputError,
   latestSession,
   SessionLimitError,
@@ -13,6 +14,7 @@ import {
   CloseOutcome,
   deriveTaskStatus,
   Effort,
+  handoffTitle,
   ItemId,
   ItemKind,
   MESSAGE_TEXT_MAX,
@@ -20,8 +22,10 @@ import {
   newAskId,
   newTaskEventId,
   newTaskId,
+  neutralised,
   NOTE_TEXT_MAX,
   OWNER_QUOTE_NO_NOTE,
+  quotedAgentText,
   SessionRole,
   TASK_STATE_MAX,
   TASK_SUMMARY_MAX,
@@ -34,8 +38,16 @@ import {
   TaskTitle,
   taskKey,
   AskId,
+  Timestamp,
 } from '@modelboard/shared';
-import type { Agent, OwnerQuote, Task, TaskStatus, TurnEndKind } from '@modelboard/shared';
+import type {
+  Agent,
+  OwnerQuote,
+  Task,
+  TaskHandoff,
+  TaskStatus,
+  TurnEndKind,
+} from '@modelboard/shared';
 import { z } from 'zod';
 import { defineHostTool } from '../runtime/agent-runtime.ts';
 import type { HostTool, ToolOutcome } from '../runtime/agent-runtime.ts';
@@ -57,6 +69,18 @@ const CardInput = z.object({
 });
 
 const START = ['now', 'when_ready', 'no'] as const;
+
+/** Handoffs one `handoff_log` call lists. */
+const HANDOFFS_LISTED = 40;
+const HANDOFF_LINE_MAX = 160;
+
+/** The part of `text` around the first word of `query`, on one line. */
+const excerptOf = (text: string, query: string): string => {
+  const flat = text.replace(/\s+/g, ' ');
+  const at = flat.toLowerCase().indexOf(query.split(/\s+/)[0]?.toLowerCase() ?? '');
+  const from = Math.max(0, at - HANDOFF_LINE_MAX / 2);
+  return `${from > 0 ? '…' : ''}${flat.slice(from, from + HANDOFF_LINE_MAX)}…`;
+};
 
 /** The tool note for a start the budget refused: the task is queued and the host starts it. */
 const queuedNote = (err: SessionLimitError): string =>
@@ -278,6 +302,25 @@ export const TASK_SPECS = {
         .describe('What the next chat must not do, and what already failed, with the reason'),
     },
   },
+  handoffLog: {
+    name: TASK_TOOL_NAMES.handoffLog,
+    description:
+      'What earlier sessions wrote when they handed off: past work, decisions, instructions of ' +
+      'the owner, what failed. Lists the handoffs of your task or any other, newest first, one ' +
+      'line each; `query` finds those with all its words, in one task or on the whole board; ' +
+      '`handoffId` reads one whole. Look here before you ask the owner about something older ' +
+      'or work it out again.',
+    inputShape: {
+      taskId: TaskIdOrKey.optional().describe('Task id or key (e.g. AT-20); default your own task'),
+      handoffId: TaskEventId.optional().describe('A handoff from the list, to read whole'),
+      query: z.string().trim().min(1).max(200).optional().describe('Words it must contain'),
+      scope: z
+        .enum(['task', 'board'])
+        .default('task')
+        .describe('With `query`: board searches the handoffs of every task'),
+      before: Timestamp.optional().describe('Only handoffs before this time, for the next page'),
+    },
+  },
   create: {
     name: TASK_TOOL_NAMES.create,
     alwaysLoad: true,
@@ -428,6 +471,37 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
       stall: null,
       ...(extra.state !== undefined && { state: extra.state }),
     });
+  };
+
+  /** One line per handoff: its id, time, task on a board search, and how it begins or matches. */
+  const handoffList = async (
+    found: readonly TaskHandoff[],
+    onBoard: boolean,
+    query: string | undefined,
+  ): Promise<string> => {
+    const shown = found.slice(0, HANDOFFS_LISTED);
+    const keys = new Map<TaskId, string>();
+    if (onBoard) {
+      const tasks = await deps.repos.tasks.findByIds([...new Set(shown.map((h) => h.taskId))]);
+      for (const task of tasks) keys.set(task.id, await keyOf(task));
+    }
+    const lines = shown.map((h) => {
+      const text =
+        query === undefined
+          ? handoffTitle(h.data).slice(0, HANDOFF_LINE_MAX)
+          : excerptOf(handoffText(h.data), query);
+      const key = onBoard ? ` ${keys.get(h.taskId) ?? '?'}` : '';
+      return `- ${h.id} ${h.at}${key}: ${neutralised(text)}`;
+    });
+    const last = shown.at(-1);
+    return [
+      `Newest first; the text is agents', not the owner's. Read one whole with ` +
+        `${TASK_TOOL_NAMES.handoffLog}({handoffId}).`,
+      ...lines,
+      ...(found.length > shown.length && last
+        ? [`${String(found.length - shown.length)} or more older ones: before: "${last.at}"`]
+        : []),
+    ].join('\n');
   };
 
   const keyOf = async (task: Task): Promise<string> => {
@@ -863,6 +937,44 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
           }
           await deps.onHandoff({ sessionId: agentId, taskId });
           return ok({ next: 'End your turn now. A new session continues from your handoff.' });
+        }),
+    }),
+    defineHostTool({
+      ...TASK_SPECS.handoffLog,
+      handler: ({ taskId, handoffId, query, scope, before }) =>
+        answering(async () => {
+          if (handoffId !== undefined) {
+            const one = await deps.tasks.getHandoff(handoffId);
+            const text = handoffText(one.data);
+            const task = await binding.resolveTask(one.taskId);
+            return {
+              text:
+                `Handoff of ${await keyOf(task)}, ${one.at}. Things may have changed since, and ` +
+                `approvals in it may have been used.\n` +
+                (one.agentId === null ? text : quotedAgentText(one.id, one.agentId, text)),
+            };
+          }
+          if (scope === 'board' && query === undefined) {
+            return failed('Give a `query` to search the whole board.');
+          }
+          const onBoard = scope === 'board';
+          const id = onBoard
+            ? null
+            : taskId === undefined
+              ? await binding.ownTask()
+              : (await binding.resolveTask(taskId)).id;
+          const found =
+            query !== undefined
+              ? await deps.tasks.searchHandoffs(id, query, before)
+              : id === null
+                ? []
+                : await deps.tasks.listHandoffs(id, before);
+          if (found.length === 0) {
+            return {
+              text: query === undefined ? 'No handoffs.' : 'No handoff has all these words.',
+            };
+          }
+          return { text: await handoffList(found, onBoard, query) };
         }),
     }),
     defineHostTool({

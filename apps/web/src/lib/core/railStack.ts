@@ -29,6 +29,8 @@ export type RailTarget =
       readonly agentId: AgentId;
       readonly entryId?: EntryId | undefined;
     }
+  /** The task's handoffs, newest first. */
+  | { readonly kind: 'handoffs' }
   /** A sub-task's overview, with a link to open it. */
   | { readonly kind: 'task'; readonly taskId: TaskId };
 

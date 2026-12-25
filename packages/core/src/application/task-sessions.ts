@@ -225,8 +225,8 @@ export const taskPacket = async (
   handoffFrom?: AgentId,
   transcripts?: Pick<TranscriptReader, 'listRecent'>,
 ): Promise<string> => {
-  const [task, cards, asks, children, dependencies, sessions, journal, catchup] = await Promise.all(
-    [
+  const [task, cards, asks, children, dependencies, sessions, journal, handoffCount, catchup] =
+    await Promise.all([
       repos.tasks.findById(id),
       repos.items.listByTasks([id]),
       repos.asks.listByTasks([id], false),
@@ -235,9 +235,9 @@ export const taskPacket = async (
       repos.agents.listByTasks([id]),
       // Also for task_get: the latest handoff is a journal line.
       repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
+      repos.taskEvents.countHandoffs(id),
       repos.taskCatchups.find(id),
-    ],
-  );
+    ]);
   if (!task) throw new NotFoundError('task', id);
   const related = await repos.tasks.findByIds([
     ...new Set([
@@ -359,6 +359,8 @@ export const taskPacket = async (
               cardId: handoffCard.id,
             }
           : null,
+      // The one shown is not an earlier one.
+      earlierHandoffs: Math.max(0, handoffCount - (handoffLine ? 1 : 0)),
       talk:
         transcripts !== undefined && forNewSession && handoffFrom !== undefined && previous
           ? await readOwnerTalk(transcripts, sessions, previous)

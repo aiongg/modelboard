@@ -435,6 +435,13 @@ export interface AskRepository {
   moveToTask(from: TaskId, to: TaskId, updatedAt: Timestamp): Promise<void>;
 }
 
+export interface HandoffFilter {
+  /** Null: every task. */
+  taskId: TaskId | null;
+  before?: Timestamp | undefined;
+  words?: readonly string[] | undefined;
+}
+
 export interface TaskEventRepository {
   insert(event: TaskEvent): Promise<void>;
   /** Undefined also for a line of a type a later release added. */
@@ -443,6 +450,12 @@ export interface TaskEventRepository {
   listByTask(taskId: TaskId, limit: number): Promise<TaskEvent[]>;
   /** Events of the types given, of any task, at or after `since`, oldest first. */
   listSince(types: readonly TaskEventType[], since: Timestamp): Promise<TaskEvent[]>;
+  /**
+   * The latest `limit` lines that carry a handoff, newest first: of one task or of any, before
+   * `before`, and with every one of `words` somewhere in the stored line, in any case.
+   */
+  listHandoffs(filter: HandoffFilter, limit: number): Promise<TaskEvent[]>;
+  countHandoffs(taskId: TaskId): Promise<number>;
   /** Moves task `from`'s journal to task `to` (a merge). */
   moveToTask(from: TaskId, to: TaskId): Promise<void>;
 }

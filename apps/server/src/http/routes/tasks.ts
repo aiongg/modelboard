@@ -15,6 +15,7 @@ import type {
   StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
+  TaskHandoffsResponse,
   TaskResponse,
 } from '@modelboard/shared';
 import {
@@ -100,6 +101,13 @@ export const tasksRouter = (
 
   router.get('/tasks/:id', async (req, res) => {
     const response: TaskDetailResponse = await tasks.getTask(taskOf(req.params));
+    res.json(response);
+  });
+
+  router.get('/tasks/:id/handoffs', async (req, res) => {
+    const response: TaskHandoffsResponse = {
+      handoffs: await tasks.listHandoffs(taskOf(req.params)),
+    };
     res.json(response);
   });
 

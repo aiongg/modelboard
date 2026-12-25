@@ -13,6 +13,7 @@ import {
   StartTaskSessionResponse,
   TaskDependenciesResponse,
   TaskDetailResponse,
+  TaskHandoffsResponse,
   TaskResponse,
 } from '@modelboard/shared';
 import type { BoardSlotGateway, TaskGateway } from '../ports/taskGateway.ts';
@@ -28,6 +29,9 @@ export const createHttpTaskGateway = (http: HttpClient): TaskGateway => ({
   },
   async getTask(id) {
     return http.get(apiPaths.task(id), TaskDetailResponse);
+  },
+  async listHandoffs(id) {
+    return (await http.get(apiPaths.taskHandoffs(id), TaskHandoffsResponse)).handoffs;
   },
   async createTask(projectId, input) {
     return http.post(apiPaths.projectTasks(projectId), input, CreateTaskResponse);

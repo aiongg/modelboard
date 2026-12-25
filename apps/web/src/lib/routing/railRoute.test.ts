@@ -14,6 +14,7 @@ describe('rail routes', () => {
       { kind: 'task', taskId: id as TaskId },
       { kind: 'session', agentId },
       { kind: 'session', agentId, entryId: 'msg_01:2' as EntryId },
+      { kind: 'handoffs' },
       { kind: 'step', agentId, toolUseId: 'toolu_01' },
       { kind: 'file', path: 'src/a b.ts', from: 3, to: 9, note: 'Here & there' },
       { kind: 'file', path: '' },

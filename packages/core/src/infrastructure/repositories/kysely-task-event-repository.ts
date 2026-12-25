@@ -1,7 +1,8 @@
 import { TaskEvent } from '@modelboard/shared';
 import type { TaskEventId, TaskEventType, TaskId, Timestamp } from '@modelboard/shared';
+import { sql } from 'kysely';
 import type { Kysely, Selectable } from 'kysely';
-import type { TaskEventRepository } from '../../domain/ports.ts';
+import type { HandoffFilter, TaskEventRepository } from '../../domain/ports.ts';
 import type { Database, TaskEventsTable } from '../db/schema.ts';
 
 /** Lines of types a later release added are left out. */
@@ -15,6 +16,15 @@ const readable = (row: Selectable<TaskEventsTable>): TaskEvent[] => {
     payload: JSON.parse(row.payload) as unknown,
   });
   return parsed.success ? [parsed.data] : [];
+};
+
+/** In a handoff's payload and in no other `session_ended` line's. */
+const HANDOFF_MARK = '%"nextStep":%';
+
+/** A LIKE pattern for `word` as it stands in stored JSON; only ASCII letters match in any case. */
+const jsonPattern = (word: string): string => {
+  const stored = JSON.stringify(word).slice(1, -1);
+  return `%${stored.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/[!%_]/g, '!$&')}%`;
 };
 
 export class KyselyTaskEventRepository implements TaskEventRepository {
@@ -66,6 +76,32 @@ export class KyselyTaskEventRepository implements TaskEventRepository {
       .orderBy('id')
       .execute();
     return rows.flatMap(readable);
+  }
+
+  async listHandoffs({ taskId, before, words = [] }: HandoffFilter, limit: number) {
+    let query = this.db
+      .selectFrom('task_events')
+      .selectAll()
+      .where('type', '=', 'session_ended')
+      .where('payload', 'like', HANDOFF_MARK);
+    if (taskId !== null) query = query.where('task_id', '=', taskId);
+    if (before !== undefined) query = query.where('at', '<', before);
+    for (const word of words) {
+      query = query.where(sql<boolean>`lower(payload) like ${jsonPattern(word)} escape '!'`);
+    }
+    const rows = await query.orderBy('at', 'desc').orderBy('id', 'desc').limit(limit).execute();
+    return rows.flatMap(readable);
+  }
+
+  async countHandoffs(taskId: TaskId): Promise<number> {
+    const row = await this.db
+      .selectFrom('task_events')
+      .select((eb) => eb.fn.countAll().as('count'))
+      .where('task_id', '=', taskId)
+      .where('type', '=', 'session_ended')
+      .where('payload', 'like', HANDOFF_MARK)
+      .executeTakeFirst();
+    return Number(row?.count ?? 0);
   }
 
   async moveToTask(from: TaskId, to: TaskId): Promise<void> {

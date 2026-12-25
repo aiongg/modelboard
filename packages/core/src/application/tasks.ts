@@ -59,6 +59,7 @@ import type { StoredCatchup } from '../domain/catchup.ts';
 import type { Repositories } from '../domain/ports.ts';
 import { decideClose } from '../domain/task.ts';
 import { makeCatchupUseCases, publicCatchup } from './catchups.ts';
+import { makeHandoffUseCases } from './handoffs.ts';
 import type { CoreDeps } from './deps.ts';
 
 /** Project events a transaction produced, published once it committed. */
@@ -306,6 +307,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
 
   return {
     ...makeCatchupUseCases(deps),
+    ...makeHandoffUseCases(deps),
 
     /**
      * Every project's open tasks with what their statuses derive from, the latest chats, and
@@ -399,17 +401,27 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
     },
 
     getTask: async (id: TaskId): Promise<TaskDetailResponse> => {
-      const [task, cards, asks, children, dependencies, sessions, journalLines, catchup] =
-        await Promise.all([
-          repos.tasks.findById(id),
-          repos.items.listByTasks([id]),
-          repos.asks.listByTasks([id], false),
-          repos.tasks.listChildren([id]),
-          repos.taskDependencies.listByTasks([id]),
-          repos.agents.listByTasks([id]),
-          repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
-          repos.taskCatchups.find(id),
-        ]);
+      const [
+        task,
+        cards,
+        asks,
+        children,
+        dependencies,
+        sessions,
+        journalLines,
+        handoffCount,
+        catchup,
+      ] = await Promise.all([
+        repos.tasks.findById(id),
+        repos.items.listByTasks([id]),
+        repos.asks.listByTasks([id], false),
+        repos.tasks.listChildren([id]),
+        repos.taskDependencies.listByTasks([id]),
+        repos.agents.listByTasks([id]),
+        repos.taskEvents.listByTask(id, TASK_JOURNAL_PAGE),
+        repos.taskEvents.countHandoffs(id),
+        repos.taskCatchups.find(id),
+      ]);
       if (!task) throw new NotFoundError('task', id);
       const dependsOn = await repos.tasks.findByIds(dependencies.map((d) => d.dependsOnId));
       const related = await repos.taskCatchups.findMany([
@@ -423,6 +435,7 @@ export const makeTaskUseCases = (deps: CoreDeps) => {
         dependsOn,
         sessions,
         journal: journalLines,
+        handoffCount,
         catchup: catchup ? publicCatchup(catchup) : null,
         catchupHeads: headsOf(related),
       };

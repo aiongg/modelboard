@@ -31,11 +31,13 @@
     type NoteColor,
     type NoteItem,
     type Task,
+    type TaskHandoff,
     type TaskId,
   } from '@modelboard/shared';
   import { tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import ContextRail from '../components/organisms/ContextRail.svelte';
+  import HandoffLog from '../components/organisms/HandoffLog.svelte';
   import RailFile from '../components/organisms/RailFile.svelte';
   import TaskAccountSwitchForm from '../components/organisms/TaskAccountSwitchForm.svelte';
   import TaskMergePicker from '../components/organisms/TaskMergePicker.svelte';
@@ -332,6 +334,7 @@
       .filter((s) => s.closedAt !== null)
       .sort(byActivity)
       .map(chatRow),
+    handoffs: detail?.handoffCount ?? 0,
     loading: detail === undefined,
   });
 
@@ -489,6 +492,25 @@
     });
   });
 
+  /** The task's handoffs, read each time the list opens; the last answer shows until then. */
+  let handoffs = $state.raw<readonly TaskHandoff[] | 'failed' | undefined>();
+  const handoffsShown = $derived(current?.kind === 'handoffs');
+  $effect(() => {
+    if (!handoffsShown) return;
+    let left = false;
+    tasks.listHandoffs(taskId).then(
+      (list) => {
+        if (!left) handoffs = list;
+      },
+      () => {
+        if (!left && !Array.isArray(handoffs)) handoffs = 'failed';
+      },
+    );
+    return () => {
+      left = true;
+    };
+  });
+
   /** One of the task's cards, else a loaded card of another task. */
   function cardOf(id: ItemId): BoardItem | undefined {
     return cards.find((c) => c.id === id) ?? tasks.card(id);
@@ -544,6 +566,8 @@
             : `:${String(target.from)}${target.to !== undefined && target.to !== target.from ? `-${String(target.to)}` : ''}`;
         return `${target.path}${range}`;
       }
+      case 'handoffs':
+        return 'Handoffs';
       case 'step':
         return 'Sub-agent';
       case 'session':
@@ -838,6 +862,19 @@
       current.agentId,
       current.entryId ?? null,
     )}
+  {:else if current?.kind === 'handoffs'}
+    {#if handoffs === 'failed'}
+      <p class="notice">Couldn't load the handoffs.</p>
+    {:else if handoffs === undefined}
+      <p class="notice">Loading…</p>
+    {:else}
+      <HandoffLog
+        {handoffs}
+        onOpenChat={(agentId: AgentId) => {
+          nav.open({ kind: 'session', agentId });
+        }}
+      />
+    {/if}
   {:else if current?.kind === 'step'}
     {@const entries = stepEntries.get(stepKey(current.agentId, current.toolUseId))}
     {#if entries === 'failed'}
