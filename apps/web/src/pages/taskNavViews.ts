@@ -1,5 +1,6 @@
 import {
   chatActivityAt,
+  lastTurnAt,
   type Actor,
   type AgentId,
   type BoardSlotRef,
@@ -77,7 +78,7 @@ export class TaskNavViews {
     const activity =
       sessions.length === 0
         ? task.updatedAt
-        : sessions.reduce<string>((latest, s) => later(s.lastActivityAt, latest), task.createdAt);
+        : sessions.reduce<string>((latest, s) => later(lastTurnAt(s), latest), task.createdAt);
     const at = later(this.#tasks.openedAt(id), task.updatedAt);
     return {
       view: {
