@@ -49,6 +49,7 @@ export const TASK_TOOL_NAMES = {
   closeOther: 'task_close',
   merge: 'task_merge',
   handoff: 'handoff',
+  handoffLog: 'handoff_log',
   catchupUpdate: 'catchup_update',
   needsYou: 'needs_you',
   create: 'task_create',

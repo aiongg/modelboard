@@ -69,6 +69,8 @@ Then end your turn. The next session starts on the same task and this chat close
 
 **Cover the whole session.** Early instructions and decisions are lost most often. Copy what still holds from the handoff you started from, instead of pointing to it.
 
+**Earlier handoffs stay readable.** \`handoff_log\` lists, searches and reads those of any task, so finished work needs no more than a line.
+
 **Don't leave in the middle of a talk.** If the owner waits for an answer, give it first.
 
 **Write down** what is done and how you checked it, what is unfinished and where, decisions with their reasons, what failed, and running sub-tasks you wait for. Name branches, commits and files exactly.

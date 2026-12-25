@@ -11,6 +11,7 @@ import {
 import { AgentEntry } from './agent-entry.ts';
 import { Board } from './board.ts';
 import { BoardItem, NOTE_TEXT_MAX } from './board-item.ts';
+import { HandoffData } from './card-kinds.ts';
 import { BOARD_SLOTS_MAX, BoardSlot, BoardSlotRef, SlotIndex } from './board-slots.ts';
 import { TaskCatchup, TaskCatchupHead } from './catchup.ts';
 import { FolderOp, FolderTree } from './project-folders.ts';
@@ -199,6 +200,7 @@ export const apiPaths = {
   /** No query: the POST that applies the switch. */
   taskAccountSwitch: (id: TaskId, query?: AccountSwitchQuery) =>
     withQuery(`/api/tasks/${id}/account-switch`, query ?? {}),
+  taskHandoffs: (id: TaskId) => `/api/tasks/${id}/handoffs`,
   taskCatchupRefresh: (id: TaskId) => `/api/tasks/${id}/catchup/refresh`,
   askAnswer: (id: AskId) => `/api/asks/${id}/answer`,
   search: (query: SearchQuery) => withQuery('/api/search', query),
@@ -1034,6 +1036,8 @@ export const TaskDetailResponse = z.object({
   sessions: z.array(Agent),
   /** Its journal, oldest first: the latest `TASK_JOURNAL_PAGE` lines. */
   journal: z.array(TaskEvent),
+  /** How many handoffs its sessions wrote (`GET /api/tasks/:id/handoffs`). */
+  handoffCount: z.number().int().min(0).default(0),
   /** Its catch-up; null when nothing has written one or refreshed it. */
   catchup: TaskCatchup.nullable().default(null),
   /** Heads of its sub-tasks' and dependencies' catch-ups, for those that have one. */
@@ -1042,6 +1046,21 @@ export const TaskDetailResponse = z.object({
 export type TaskDetailResponse = z.infer<typeof TaskDetailResponse>;
 
 export const TASK_JOURNAL_PAGE = 500;
+
+/** What one session of a task left the next: a `session_ended` line of its journal. */
+export const TaskHandoff = z.object({
+  id: TaskEventId,
+  taskId: TaskId,
+  at: Timestamp,
+  /** The session that handed off; null when the line names none. */
+  agentId: AgentId.nullable(),
+  data: HandoffData,
+});
+export type TaskHandoff = z.infer<typeof TaskHandoff>;
+
+/** GET /api/tasks/:id/handoffs: every handoff of the task, newest first. */
+export const TaskHandoffsResponse = z.object({ handoffs: z.array(TaskHandoff) });
+export type TaskHandoffsResponse = z.infer<typeof TaskHandoffsResponse>;
 
 /**
  * POST /api/tasks/:id/sessions: starts a chat on the task, its first message the task packet.

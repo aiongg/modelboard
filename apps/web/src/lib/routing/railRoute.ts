@@ -16,6 +16,7 @@ export const railSearch = (target: RailTarget | null): string => {
   const params = new URLSearchParams({ rail: target?.kind ?? '' });
   switch (target?.kind) {
     case undefined:
+    case 'handoffs':
       break;
     case 'card':
       params.set('id', target.cardId);
@@ -89,6 +90,8 @@ const targetOf = (params: URLSearchParams): RailTarget | null => {
         ...(note === null ? {} : { note }),
       };
     }
+    case 'handoffs':
+      return { kind: 'handoffs' };
     default:
       return null;
   }

@@ -76,6 +76,20 @@ export const HandoffData = z.object({
 });
 export type HandoffData = z.infer<typeof HandoffData>;
 
+/** The first line of `text` with something to say, without its list, heading and bold marks. */
+const plainFirstLine = (text: string): string | undefined =>
+  text
+    .split('\n')
+    .map((line) => line.replace(/^(?:[#>\s]|[-*]\s|\d+\.\s)+|\*\*|`/g, '').trim())
+    .find((line) => line !== '');
+
+/**
+ * A handoff in one line: what it was in the middle of, else its next step. Not its summary: those
+ * of one task mostly begin alike.
+ */
+export const handoffTitle = ({ inProgress, nextStep }: HandoffData): string =>
+  plainFirstLine(inProgress ?? '') ?? `Next: ${plainFirstLine(nextStep) ?? '…'}`;
+
 export const WebUrl = z
   .url({ protocol: /^https?$/ })
   .max(CARD_LINE_MAX)

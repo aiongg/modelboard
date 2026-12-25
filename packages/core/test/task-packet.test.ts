@@ -52,6 +52,7 @@ describe('composeTaskPacket', () => {
         author: previous,
         cardId: 'handoff-line',
       },
+      earlierHandoffs: 41,
       talk: Array.from({ length: 60 }, (_, i) => ({
         at: `2026-12-20T01:00:${String(i).padStart(2, '0')}.000Z` as Timestamp,
         author: i % 2 === 0 ? null : previous,
@@ -107,6 +108,7 @@ describe('composeTaskPacket', () => {
       dependsOn: [],
       since: null,
       handoff: null,
+      earlierHandoffs: 0,
       talk: [],
       note: null,
       catchup: '',

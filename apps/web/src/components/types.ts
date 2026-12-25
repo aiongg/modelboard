@@ -781,6 +781,8 @@ export interface ContextRailView {
   readonly chats: readonly RailChatRow[];
   /** Chats that handed off or were closed, latest first. */
   readonly closedChats: readonly RailChatRow[];
+  /** How many handoffs the task's chats wrote. */
+  readonly handoffs: number;
   /** Every note and card of the task, titles only. */
   readonly items: readonly RailCardRow[];
   /** The task's cards and sessions have not been read yet. */

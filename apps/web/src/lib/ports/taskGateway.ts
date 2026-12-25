@@ -24,6 +24,7 @@ import type {
   Task,
   TaskDetailResponse,
   TaskFeedMessage,
+  TaskHandoff,
   TaskEventId,
   TaskId,
   TaskListFilter,
@@ -38,6 +39,8 @@ export interface TaskGateway {
   /** Closed tasks of every project, newest closure first. */
   listClosed(): Promise<Task[]>;
   getTask(id: TaskId): Promise<TaskDetailResponse>;
+  /** What the task's sessions left the ones after them, newest first. */
+  listHandoffs(id: TaskId): Promise<TaskHandoff[]>;
   createTask(projectId: ProjectId, input: CreateTaskInput): Promise<CreateTaskResponse>;
   updateTask(id: TaskId, patch: UpdateTaskPatch): Promise<Task>;
   closeTask(id: TaskId, input: CloseTaskInput): Promise<Task>;

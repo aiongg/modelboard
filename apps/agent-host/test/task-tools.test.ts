@@ -177,6 +177,54 @@ const setup = async (clock: Clock = systemClock) => {
 
 // Some tests start many sessions, which takes longer than the default on a busy computer.
 describe('task tools', { timeout: 30_000 }, () => {
+  it('list, search and read the handoffs of a task', async () => {
+    const { json, call, chat, useCases } = await setup();
+    const adopt = async (title: string) => {
+      const agent = await chat();
+      const { created } = (await json(agent.id, 'task_create', {
+        tasks: [{ title }],
+        adopt: true,
+      })) as { created: { taskId: TaskId }[] };
+      const taskId = created[0]?.taskId;
+      if (!taskId) throw new Error('no task');
+      return { agent: agent.id, taskId };
+    };
+    const { agent, taskId } = await adopt('Export notes');
+    const other = await adopt('Import notes');
+    expect((await call(agent, 'handoff_log', {})).text).toBe('No handoffs.');
+
+    await json(agent, 'handoff', {
+      summary: '## Export button "half" done',
+      nextStep: 'Error state',
+      decisions: 'CSV, not JSON: 100% of the readers take it',
+    });
+    await json(agent, 'handoff', { summary: 'All done', nextStep: 'Close' });
+    await json(other.agent, 'handoff', { summary: 'Reads CSV files', nextStep: 'Test' });
+
+    const { text: list } = await call(other.agent, 'handoff_log', { taskId });
+    expect(list.match(/^- /gm)).toHaveLength(2);
+    expect(list).toContain('Next: Error state');
+    expect(list).not.toContain('Reads CSV');
+
+    const found = await call(agent, 'handoff_log', { query: 'csv 100%' });
+    const id = /- ([0-9a-f-]{36}) /.exec(found.text)?.[1];
+    expect(found.text.match(/^- /gm)).toHaveLength(1);
+    expect((await call(agent, 'handoff_log', { query: '"HALF"' })).text).toContain(id);
+    // The names of the stored fields are not the handoff's words.
+    expect((await call(agent, 'handoff_log', { query: 'openQuestions' })).text).toMatch(/^No /);
+    const board = await call(agent, 'handoff_log', { query: 'csv', scope: 'board' });
+    expect(board.text.match(/^- /gm)).toHaveLength(2);
+
+    const whole = await call(other.agent, 'handoff_log', { handoffId: id });
+    expect(whole.text).toContain('CSV, not JSON');
+    expect(whole.text).toContain('Next step: Error state');
+    expect(whole.text).toContain(`written by the agent ${agent}`);
+
+    expect((await useCases.tasks.getTask(taskId)).handoffCount).toBe(2);
+    const packet = await useCases.taskSessions.packet(taskId, true, null, undefined, agent);
+    expect(packet).toContain('1 earlier handoff of this task');
+  });
+
   it('turn a chat into a task, report, post evidence and close', async () => {
     const { json, call, chat, useCases, handoffs } = await setup();
     const agent = await chat();

@@ -284,6 +284,15 @@ export const formatHistoryDate = (ts: string | null, now: Date = new Date()): st
   );
 };
 
+/** Day and time, for lists with several entries a day. */
+export const formatDayTime = (ts: string): string =>
+  formatWith(new Date(ts), {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
 /** An entry's time: the time of day today, else the date. Empty for an unreadable time. */
 export const entryTime = (at: string, now: Date = new Date()): string => {
   const date = new Date(at);

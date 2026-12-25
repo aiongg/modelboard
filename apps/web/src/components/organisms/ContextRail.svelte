@@ -2,6 +2,7 @@
   import X from '@lucide/svelte/icons/x';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Forward from '@lucide/svelte/icons/forward';
   import MessageSquareX from '@lucide/svelte/icons/message-square-x';
   import Plus from '@lucide/svelte/icons/plus';
   import type { TaskId } from '@modelboard/shared';
@@ -185,6 +186,21 @@
                 })}
               {/each}
             {/if}
+          {/if}
+          {#if view.handoffs > 0}
+            <button
+              type="button"
+              class="row group"
+              onclick={() => {
+                actions.onOpen({ kind: 'handoffs' });
+              }}
+            >
+              <span class="chevron"><Icon icon={Forward} size={14} /></span>
+              <span class="row-title">
+                {view.handoffs}
+                {view.handoffs === 1 ? 'handoff' : 'handoffs'}
+              </span>
+            </button>
           {/if}
         </div>
       </section>
