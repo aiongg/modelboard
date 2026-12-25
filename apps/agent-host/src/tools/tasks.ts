@@ -233,14 +233,49 @@ export const TASK_SPECS = {
   handoff: {
     name: TASK_TOOL_NAMES.handoff,
     description:
-      'Hand your task to a fresh chat when your context runs low. The new chat starts from the ' +
-      'task packet and your handoff, which is all it knows of this chat: write what was done, ' +
-      'where things stand and what to do next, without dropping what matters. The Needs you ' +
-      'section is refreshed afterwards. End your turn after it.',
+      'Hand your task to a fresh chat when your context runs low. The new chat goes on as if ' +
+      'nothing was lost: it gets the task packet, the end of the owner’s conversation word for ' +
+      'word, and your handoff. Cover the whole session, not just its end; early instructions ' +
+      'and decisions are lost most often. Copy what still holds from the handoff you started ' +
+      'from, instead of pointing to it. Fill in every field, with "None" where there is ' +
+      'nothing. If the owner waits for an answer, give it before you call this. End your turn ' +
+      'after it.',
     inputShape: {
       summary: z.string().min(1).max(NOTE_TEXT_MAX).describe('What was done, where things stand'),
       nextStep: z.string().min(1).max(NOTE_TEXT_MAX).describe('What to do first'),
       openQuestions: z.array(z.string().trim().min(1).max(2_000)).max(20).optional(),
+      inProgress: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe(
+          'The exact step you were in the middle of, and what you and the owner were talking ' +
+            'about: what they want from it, what you promised or suggested, what is left',
+        ),
+      ownerInstructions: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe(
+          'Every standing instruction, preference and request of the owner that still holds, ' +
+            'quoted, from this session and earlier ones. For what they agreed to: the task that ' +
+            'does it, or "not started"',
+        ),
+      decisions: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe('Decisions not to reopen, each with its reason and whether the owner made it'),
+      mustRead: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe('Files to read before going on, by exact path, and why'),
+      warnings: z
+        .string()
+        .max(NOTE_TEXT_MAX)
+        .optional()
+        .describe('What the next chat must not do, and what already failed, with the reason'),
     },
   },
   create: {
@@ -807,7 +842,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
     }),
     defineHostTool({
       ...TASK_SPECS.handoff,
-      handler: ({ summary, nextStep, openQuestions }) =>
+      handler: ({ summary, nextStep, openQuestions, ...parts }) =>
         answering(async () => {
           const taskId = await binding.ownTask();
           // The journal line carries the handoff to the next chat and starts a Needs you refresh.
@@ -816,6 +851,7 @@ export const taskTools = (deps: TaskToolDeps, agentId: Agent['id'], turnHops = 0
             summary,
             nextStep,
             openQuestions: openQuestions ?? [],
+            ...parts,
           });
           await recordTurn(taskId, 'handoff');
           if (!deps.onHandoff) {

@@ -5,6 +5,7 @@ import {
   HANDOFF_REMINDER_STEP,
   handoffLimits,
   isHandoffTurn,
+  isOwnerTyped,
   newAgentId,
   newMessageId,
   overHandoffLimit,
@@ -34,6 +35,10 @@ const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 const TICK_MS = 5 * SECOND;
 const PROMPT_WAIT_MS = 30 * MINUTE;
+/** The owner is in a conversation with the agent for this long after their last message. */
+const OWNER_TALK_MS = 15 * MINUTE;
+/** Entries searched for the owner's last message. */
+const OWNER_TALK_SCAN = 200;
 /** An interrupted turn still going after this is interrupted again. */
 const INTERRUPT_AGAIN_MS = MINUTE;
 /** How long a chat that ended its turn is watched for a size that arrives late. */
@@ -85,6 +90,7 @@ export interface HandoffGuardDeps {
   /** Tests shorten these. */
   tickMs?: number;
   promptWaitMs?: number;
+  ownerTalkMs?: number;
   sizeSettlesMs?: number;
   turnSettlesMs?: number;
 }
@@ -134,6 +140,8 @@ export class HandoffGuard {
   readonly #failed = new Map<AgentId, { times: number; retryAt: number }>();
   #timer: NodeJS.Timeout | null = null;
   #tick: Promise<void> | null = null;
+  /** Until when the owner counts as talking with an agent, so its transcript is read once. */
+  readonly #talksUntil = new Map<AgentId, number>();
   #closed = false;
 
   constructor(deps: HandoffGuardDeps) {
@@ -397,7 +405,7 @@ export class HandoffGuard {
     const { limit, interrupt } = handoffLimits(agent.context.maxTokens);
     if (usedTokens < limit) {
       state.promptSince = null;
-      this.#remind(view, usedTokens, settings.remindBusyAboveTokens);
+      await this.#remind(view, usedTokens, settings.remindBusyAboveTokens);
     } else if (this.#promptHolds(view, usedTokens)) {
       // The turn waits on the owner.
     } else if (usedTokens >= interrupt || state.promptSince !== null) {
@@ -417,8 +425,8 @@ export class HandoffGuard {
     if (state.outgoing !== null) await this.#sendAndClear(view);
   }
 
-  #remind(view: View, used: number, threshold: number | null): void {
-    const { agent, state } = view;
+  async #remind(view: View, used: number, threshold: number | null): Promise<void> {
+    const { agent, state, now } = view;
     if (threshold === null || used < threshold) {
       state.remindedAt = null;
       return;
@@ -427,6 +435,8 @@ export class HandoffGuard {
     const mark = used - ((used - threshold) % HANDOFF_REMINDER_STEP);
     const last = state.remindedAt;
     if (last !== null && used >= last && mark < last + HANDOFF_REMINDER_STEP) return;
+    // Below the limit a handoff can wait until the owner's conversation has paused.
+    if (agent.taskId !== null && (await this.#ownerTalks(agent, now))) return;
     state.remindedAt = mark;
     // A context that shrank a little is not worth another reminder.
     if (last !== null && used < last) return;
@@ -436,6 +446,20 @@ export class HandoffGuard {
       text: handoffReminder(used, agent.taskId !== null),
     };
     this.#d.logger.info({ agentId: agent.id, usedTokens: used }, 'reminded an agent to hand off');
+  }
+
+  async #ownerTalks(agent: Agent, now: number): Promise<boolean> {
+    if (now < (this.#talksUntil.get(agent.id) ?? 0)) return true;
+    this.#talksUntil.delete(agent.id);
+    const entries = await this.#d.transcripts.listRecent(agent.id, OWNER_TALK_SCAN, [
+      'user_message',
+    ]);
+    const last = entries.findLast(isOwnerTyped);
+    if (last === undefined) return false;
+    const until = Date.parse(last.createdAt) + (this.#d.ownerTalkMs ?? OWNER_TALK_MS);
+    if (now >= until) return false;
+    this.#talksUntil.set(agent.id, until);
+    return true;
   }
 
   /**

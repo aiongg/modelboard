@@ -587,8 +587,11 @@ export const makeAgentUseCases = ({
     /** An agent's status and last reply, as another agent reads them. */
     readForPeer: async (id: AgentId): Promise<PeerAgentDetail> => {
       const agent = await repos.agents.findById(id);
-      // A closed chat is out of other agents' reach, as if it were gone.
-      if (agent?.closedAt !== null) throw new NotFoundError('agent', id);
+      // A closed chat is out of other agents' reach, as if it were gone; a task's earlier
+      // sessions stay readable, since packets and messages name them.
+      if (!agent || (agent.closedAt !== null && agent.taskId === null)) {
+        throw new NotFoundError('agent', id);
+      }
       const [project, task, replies] = await Promise.all([
         repos.projects.findById(agent.projectId),
         agent.taskId === null ? undefined : repos.tasks.findById(agent.taskId),

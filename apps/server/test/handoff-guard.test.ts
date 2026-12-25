@@ -15,6 +15,7 @@ import type { Board, TwoBoards } from './two-boards.ts';
  */
 
 const PROMPT_WAIT_MS = 1_500;
+const OWNER_TALK_MS = 1_500;
 /** Long enough for several ticks of the guard. */
 const QUIET_MS = 500;
 
@@ -31,6 +32,7 @@ const start = async (): Promise<TwoBoards> => {
       handoffGuard: {
         tickMs: 25,
         promptWaitMs: PROMPT_WAIT_MS,
+        ownerTalkMs: OWNER_TALK_MS,
         sizeSettlesMs: 0,
         turnSettlesMs: 100,
       },
@@ -166,6 +168,15 @@ it('reminds an agent at work at the threshold and each step, once, also across a
   const marks = await hub.repos.marks.listByAgent(agentId);
   const sources = marks.filter((m) => m.kind === 'user_message').map((m) => m.data['source']);
   expect(sources).toEqual(['user', { agentId }, { agentId }]);
+});
+
+it('reminds a task’s session only once the owner’s conversation with it has paused', async () => {
+  const { hub } = await start();
+  const asked = Date.now();
+  const { agentId, session } = await taskAt(hub, 'What went wrong?');
+  await grow(hub, agentId, session, 260_000);
+  await until('the reminder', () => got(session, 'about 260k tokens') === 1);
+  expect(Date.now() - asked).toBeGreaterThanOrEqual(OWNER_TALK_MS);
 });
 
 it('hands off a task’s session at the limit with a job running; held messages go to the next session', async () => {

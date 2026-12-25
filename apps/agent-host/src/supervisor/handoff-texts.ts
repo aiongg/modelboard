@@ -9,7 +9,8 @@ const lead = (usedTokens: number): string =>
 /** What an agent at work gets once its context is large. */
 export const handoffReminder = (usedTokens: number, onTask: boolean): string =>
   onTask
-    ? `${lead(usedTokens)} Reach a stopping point, commit, let background work end, then call ` +
+    ? `${lead(usedTokens)} If the owner waits for an answer or for something they just asked for, ` +
+      'finish that first. Reach a stopping point, commit, let background work end, then call ' +
       'the handoff tool and end your turn. If only your report or closing the task is left, do ' +
       'that instead.'
     : `${lead(usedTokens)} Carry on with what the user asked. At the next stopping point, tell ` +
